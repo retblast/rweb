@@ -25,6 +25,7 @@ fn main() {
         .flag_if_supported("-Wno-unused-parameter")
         .flag_if_supported("-Wno-missing-field-initializers")
         .flag_if_supported("-Wno-deprecated-declarations")
+        .flag_if_supported("-U_FORTIFY_SOURCE")
         .define("AK_OS_LINUX", None)
         .define("USE_VULKAN_DMABUF_IMAGES", None);
     build.compile("rweb_ladybird_shim");

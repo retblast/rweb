@@ -7,17 +7,21 @@
 #include <AK/String.h>
 #include <AK/StringView.h>
 #include <AK/Utf16String.h>
+#include <LibAudio/Audibility.h>
 #include <LibCore/AnonymousBuffer.h>
 #include <LibCore/EventLoop.h>
 #include <LibGfx/Bitmap.h>
+#include <LibGfx/Cursor.h>
 #include <LibGfx/SystemTheme.h>
 #include <LibMain/Main.h>
 #include <LibURL/URL.h>
+#include <LibWebCommon/Clipboard/SystemClipboard.h>
 #include <LibWebCommon/Page/InputEvent.h>
 #include <LibWebCommon/UIEvents/KeyCode.h>
 #include <LibWebCommon/UIEvents/MouseButton.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/HeadlessWebView.h>
+#include <LibWebView/Menu.h>
 
 #include <algorithm>
 #include <cstring>
@@ -25,6 +29,58 @@
 #include <vector>
 
 namespace {
+
+uint8_t map_cursor(Gfx::Cursor const& cursor)
+{
+    auto const* standard = cursor.get_pointer<Gfx::StandardCursor>();
+    if (!standard)
+        return 0;
+    switch (*standard) {
+    case Gfx::StandardCursor::Arrow:
+        return 0;
+    case Gfx::StandardCursor::IBeam:
+        return 1;
+    case Gfx::StandardCursor::Hand:
+        return 2;
+    case Gfx::StandardCursor::Crosshair:
+        return 3;
+    case Gfx::StandardCursor::Wait:
+        return 4;
+    case Gfx::StandardCursor::OpenHand:
+        return 5;
+    case Gfx::StandardCursor::ResizeHorizontal:
+    case Gfx::StandardCursor::ResizeColumn:
+        return 6;
+    case Gfx::StandardCursor::ResizeVertical:
+    case Gfx::StandardCursor::ResizeRow:
+        return 7;
+    default:
+        return 0;
+    }
+}
+
+void bitmap_to_rgba(Gfx::Bitmap const& bitmap, int width, int height, std::vector<uint8_t>& out)
+{
+    size_t const stride = static_cast<size_t>(width) * 4;
+    out.resize(stride * static_cast<size_t>(height));
+
+    auto const fmt = bitmap.format();
+    for (int y = 0; y < height; ++y) {
+        auto const* src = reinterpret_cast<uint8_t const*>(bitmap.scanline(y));
+        auto* dst = out.data() + static_cast<size_t>(y) * stride;
+        if (fmt == Gfx::BitmapFormat::BGRA8888) {
+            for (int x = 0; x < width; ++x) {
+                size_t const i = static_cast<size_t>(x) * 4;
+                dst[i + 0] = src[i + 2];
+                dst[i + 1] = src[i + 1];
+                dst[i + 2] = src[i + 0];
+                dst[i + 3] = src[i + 3];
+            }
+        } else {
+            std::memcpy(dst, src, stride);
+        }
+    }
+}
 
 class RwebApplication final : public WebView::Application {
 public:
@@ -52,10 +108,12 @@ public:
         Core::AnonymousBuffer theme,
         Web::DevicePixelSize viewport_size,
         double dpr,
+        bool is_private,
         RwebViewCallbacks callbacks
     )
     {
-        auto view = adopt_own(*new RwebWebView(move(theme), viewport_size, callbacks));
+        auto privacy = is_private ? WebView::IsPrivate::Yes : WebView::IsPrivate::No;
+        auto view = adopt_own(*new RwebWebView(move(theme), viewport_size, privacy, callbacks));
         view->m_device_pixel_ratio = dpr > 0.0 ? dpr : 1.0;
         view->initialize_tab(Web::HTML::VisibilityState::Visible);
         view->set_presents_from_cpu_memory(true);
@@ -73,13 +131,74 @@ public:
         set_window_size({ static_cast<int>(width), static_cast<int>(height) });
     }
 
+    void set_clipboard_text_and_paste(char const* text_utf8)
+    {
+        m_clipboard_text = text_utf8 ? text_utf8 : "";
+        paste_from_clipboard();
+    }
+
+    void emit_nav_state()
+    {
+        if (!m_callbacks.on_nav_state)
+            return;
+        bool const can_back = navigate_back_action().enabled();
+        bool const can_fwd = navigate_forward_action().enabled();
+        m_callbacks.on_nav_state(m_callbacks.user_data, can_back, can_fwd);
+    }
+
+    void request_copy()
+    {
+        auto promise = selected_text();
+        promise->when_resolved([this](ByteString const& text) {
+            if (m_callbacks.on_clipboard_write)
+                m_callbacks.on_clipboard_write(m_callbacks.user_data, text.characters());
+        });
+    }
+
+    void request_cut()
+    {
+        auto promise = cut_selected_text();
+        promise->when_resolved([this](ByteString const& text) {
+            if (m_callbacks.on_clipboard_write)
+                m_callbacks.on_clipboard_write(m_callbacks.user_data, text.characters());
+        });
+    }
+
+protected:
+    Web::Clipboard::SystemClipboardItem clipboard_item() const override
+    {
+        Web::Clipboard::SystemClipboardItem item;
+        if (!m_clipboard_text.empty()) {
+            item.system_clipboard_representations.append({
+                "text/plain"_string,
+                ByteString(m_clipboard_text.c_str()),
+            });
+        }
+        return item;
+    }
+
+    void insert_clipboard_item(Web::Clipboard::SystemClipboardItem item) override
+    {
+        if (!m_callbacks.on_clipboard_write)
+            return;
+        for (auto const& repr : item.system_clipboard_representations) {
+            if (repr.name == "text/plain"_string) {
+                if (auto const* text = repr.data.get_pointer<ByteString>()) {
+                    m_callbacks.on_clipboard_write(m_callbacks.user_data, text->characters());
+                    return;
+                }
+            }
+        }
+    }
+
 private:
     RwebWebView(
         Core::AnonymousBuffer theme,
         Web::DevicePixelSize viewport_size,
+        WebView::IsPrivate privacy,
         RwebViewCallbacks callbacks
     )
-        : WebView::HeadlessWebView(move(theme), viewport_size, WebView::IsPrivate::No)
+        : WebView::HeadlessWebView(move(theme), viewport_size, privacy)
         , m_callbacks(callbacks)
     {
     }
@@ -87,6 +206,13 @@ private:
     void wire_callbacks()
     {
         on_ready_to_paint = [this]() {
+            if (crash_overlay_active()) {
+                if (m_callbacks.on_crash) {
+                    auto failed = crash_overlay_failed_url().to_byte_string();
+                    m_callbacks.on_crash(m_callbacks.user_data, failed.characters());
+                }
+                return;
+            }
             emit_current_frame();
         };
 
@@ -99,23 +225,26 @@ private:
         };
 
         on_url_change = [this](URL::URL const& url) {
-            if (!m_callbacks.on_url_change)
-                return;
-            auto bs = url.to_byte_string();
-            m_callbacks.on_url_change(m_callbacks.user_data, bs.characters());
+            if (m_callbacks.on_url_change) {
+                auto bs = url.to_byte_string();
+                m_callbacks.on_url_change(m_callbacks.user_data, bs.characters());
+            }
+            emit_nav_state();
         };
 
         on_loading_state_change = [this](bool is_loading) {
             if (m_callbacks.on_loading_state_change)
                 m_callbacks.on_loading_state_change(m_callbacks.user_data, is_loading);
+            emit_nav_state();
         };
 
         on_load_finish = [this](URL::URL const& url) {
             emit_current_frame();
-            if (!m_callbacks.on_load_finish)
-                return;
-            auto bs = url.to_byte_string();
-            m_callbacks.on_load_finish(m_callbacks.user_data, bs.characters());
+            if (m_callbacks.on_load_finish) {
+                auto bs = url.to_byte_string();
+                m_callbacks.on_load_finish(m_callbacks.user_data, bs.characters());
+            }
+            emit_nav_state();
         };
 
         on_link_hover = [this](URL::URL const& url) {
@@ -151,6 +280,33 @@ private:
                 color.blue(),
                 color.alpha()
             );
+        };
+
+        on_favicon_change = [this](Optional<Gfx::Bitmap const&> favicon) {
+            if (!m_callbacks.on_favicon || !favicon.has_value())
+                return;
+            auto const& bmp = favicon.value();
+            if (bmp.width() <= 0 || bmp.height() <= 0)
+                return;
+            bitmap_to_rgba(bmp, bmp.width(), bmp.height(), m_favicon_scratch);
+            m_callbacks.on_favicon(
+                m_callbacks.user_data,
+                m_favicon_scratch.data(),
+                static_cast<uint32_t>(bmp.width()),
+                static_cast<uint32_t>(bmp.height())
+            );
+        };
+
+        on_cursor_change = [this](Gfx::Cursor const& cursor) {
+            if (m_callbacks.on_cursor_change)
+                m_callbacks.on_cursor_change(m_callbacks.user_data, map_cursor(cursor));
+        };
+
+        on_audibility_changed = [this](Audio::Audibility audibility) {
+            if (m_callbacks.on_audibility) {
+                bool const audible = audibility == Audio::Audibility::Audible;
+                m_callbacks.on_audibility(m_callbacks.user_data, audible);
+            }
         };
     }
 
@@ -188,24 +344,7 @@ private:
             return;
 
         size_t const stride = static_cast<size_t>(width) * 4;
-        m_rgba_scratch.resize(stride * static_cast<size_t>(height));
-
-        auto const fmt = bitmap->format();
-        for (int y = 0; y < height; ++y) {
-            auto const* src = reinterpret_cast<uint8_t const*>(bitmap->scanline(y));
-            auto* dst = m_rgba_scratch.data() + static_cast<size_t>(y) * stride;
-            if (fmt == Gfx::BitmapFormat::BGRA8888) {
-                for (int x = 0; x < width; ++x) {
-                    size_t const i = static_cast<size_t>(x) * 4;
-                    dst[i + 0] = src[i + 2];
-                    dst[i + 1] = src[i + 1];
-                    dst[i + 2] = src[i + 0];
-                    dst[i + 3] = src[i + 3];
-                }
-            } else {
-                std::memcpy(dst, src, stride);
-            }
-        }
+        bitmap_to_rgba(*bitmap, width, height, m_rgba_scratch);
 
         m_callbacks.on_frame(
             m_callbacks.user_data,
@@ -217,7 +356,9 @@ private:
     }
 
     RwebViewCallbacks m_callbacks;
+    std::string m_clipboard_text;
     std::vector<uint8_t> m_rgba_scratch;
+    std::vector<uint8_t> m_favicon_scratch;
 };
 
 static char* dup_error(char const* msg)
@@ -307,7 +448,14 @@ void rweb_engine_quit(RwebEngine* engine)
     Core::EventLoop::current().quit(0);
 }
 
-RwebView* rweb_view_create(RwebEngine* engine, uint32_t width, uint32_t height, double dpr, RwebViewCallbacks callbacks)
+RwebView* rweb_view_create(
+    RwebEngine* engine,
+    uint32_t width,
+    uint32_t height,
+    double dpr,
+    bool is_private,
+    RwebViewCallbacks callbacks
+)
 {
     if (!engine || !engine->app)
         return nullptr;
@@ -316,6 +464,7 @@ RwebView* rweb_view_create(RwebEngine* engine, uint32_t width, uint32_t height, 
         engine->theme,
         { static_cast<int>(width), static_cast<int>(height) },
         dpr,
+        is_private,
         callbacks
     );
     return view;
@@ -375,6 +524,15 @@ void rweb_view_resize(RwebView* view, uint32_t width, uint32_t height, double dp
     view->impl->resize_viewport(width, height, dpr);
 }
 
+void rweb_view_set_visible(RwebView* view, bool visible)
+{
+    if (!view || !view->impl)
+        return;
+    view->impl->set_system_visibility_state(
+        visible ? Web::HTML::VisibilityState::Visible : Web::HTML::VisibilityState::Hidden
+    );
+}
+
 void rweb_view_set_zoom(RwebView* view, double zoom_level)
 {
     if (!view || !view->impl)
@@ -387,6 +545,41 @@ void rweb_view_reset_zoom(RwebView* view)
     if (!view || !view->impl)
         return;
     view->impl->reset_zoom();
+}
+
+void rweb_view_toggle_mute(RwebView* view)
+{
+    if (!view || !view->impl)
+        return;
+    view->impl->toggle_page_mute_state();
+}
+
+void rweb_view_select_all(RwebView* view)
+{
+    if (!view || !view->impl)
+        return;
+    view->impl->select_all();
+}
+
+void rweb_view_request_copy(RwebView* view)
+{
+    if (!view || !view->impl)
+        return;
+    view->impl->request_copy();
+}
+
+void rweb_view_request_cut(RwebView* view)
+{
+    if (!view || !view->impl)
+        return;
+    view->impl->request_cut();
+}
+
+void rweb_view_paste_text(RwebView* view, const char* text_utf8)
+{
+    if (!view || !view->impl)
+        return;
+    view->impl->set_clipboard_text_and_paste(text_utf8);
 }
 
 void rweb_view_mouse_event(

@@ -2,6 +2,6 @@ pub mod engine;
 mod ffi;
 
 pub use engine::{
-    EngineHandle, FrameBuffer, MouseButton, MouseEventType, ViewCommand, ViewEvent, ViewId,
-    modifiers,
+    CursorKind, EngineHandle, FrameBuffer, MouseButton, MouseEventType, ViewCommand, ViewEvent,
+    ViewId, modifiers,
 };

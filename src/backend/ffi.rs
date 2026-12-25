@@ -43,6 +43,18 @@ pub struct RwebViewCallbacks {
     >,
     pub on_background_color:
         Option<unsafe extern "C" fn(user_data: *mut c_void, r: u8, g: u8, b: u8, a: u8)>,
+    pub on_nav_state: Option<
+        unsafe extern "C" fn(user_data: *mut c_void, can_go_back: bool, can_go_forward: bool),
+    >,
+    pub on_favicon: Option<
+        unsafe extern "C" fn(user_data: *mut c_void, rgba: *const u8, width: u32, height: u32),
+    >,
+    pub on_cursor_change: Option<unsafe extern "C" fn(user_data: *mut c_void, cursor_kind: u8)>,
+    pub on_audibility: Option<unsafe extern "C" fn(user_data: *mut c_void, is_audible: bool)>,
+    pub on_crash:
+        Option<unsafe extern "C" fn(user_data: *mut c_void, failed_url_utf8: *const c_char)>,
+    pub on_clipboard_write:
+        Option<unsafe extern "C" fn(user_data: *mut c_void, text_utf8: *const c_char)>,
 }
 
 unsafe extern "C" {
@@ -59,6 +71,7 @@ unsafe extern "C" {
         width: u32,
         height: u32,
         dpr: f64,
+        is_private: bool,
         callbacks: RwebViewCallbacks,
     ) -> *mut RwebView;
     pub fn rweb_view_destroy(view: *mut RwebView);
@@ -71,8 +84,15 @@ unsafe extern "C" {
     pub fn rweb_view_go_forward(view: *mut RwebView);
 
     pub fn rweb_view_resize(view: *mut RwebView, width: u32, height: u32, dpr: f64);
+    pub fn rweb_view_set_visible(view: *mut RwebView, visible: bool);
     pub fn rweb_view_set_zoom(view: *mut RwebView, zoom_level: f64);
     pub fn rweb_view_reset_zoom(view: *mut RwebView);
+    pub fn rweb_view_toggle_mute(view: *mut RwebView);
+
+    pub fn rweb_view_select_all(view: *mut RwebView);
+    pub fn rweb_view_request_copy(view: *mut RwebView);
+    pub fn rweb_view_request_cut(view: *mut RwebView);
+    pub fn rweb_view_paste_text(view: *mut RwebView, text_utf8: *const c_char);
 
     pub fn rweb_view_mouse_event(
         view: *mut RwebView,

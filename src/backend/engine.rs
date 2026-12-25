@@ -28,6 +28,34 @@ pub enum MouseButton {
     Middle = 4,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CursorKind {
+    #[default]
+    Arrow,
+    IBeam,
+    Hand,
+    Crosshair,
+    Wait,
+    OpenHand,
+    ResizeHorizontal,
+    ResizeVertical,
+}
+
+impl From<u8> for CursorKind {
+    fn from(value: u8) -> Self {
+        match value {
+            1 => Self::IBeam,
+            2 => Self::Hand,
+            3 => Self::Crosshair,
+            4 => Self::Wait,
+            5 => Self::OpenHand,
+            6 => Self::ResizeHorizontal,
+            7 => Self::ResizeVertical,
+            _ => Self::Arrow,
+        }
+    }
+}
+
 pub mod modifiers {
     pub const NONE: u32 = 0;
     pub const ALT: u32 = 1;
@@ -77,6 +105,31 @@ pub enum ViewEvent {
         view_id: ViewId,
         rgb: [u8; 3],
     },
+    NavState {
+        view_id: ViewId,
+        can_go_back: bool,
+        can_go_forward: bool,
+    },
+    Favicon {
+        view_id: ViewId,
+        frame: FrameBuffer,
+    },
+    CursorChanged {
+        view_id: ViewId,
+        cursor: CursorKind,
+    },
+    AudibilityChanged {
+        view_id: ViewId,
+        is_audible: bool,
+    },
+    Crashed {
+        view_id: ViewId,
+        failed_url: String,
+    },
+    ClipboardWrite {
+        view_id: ViewId,
+        text: String,
+    },
     EngineError(String),
 }
 
@@ -86,6 +139,7 @@ pub enum ViewCommand {
         width: u32,
         height: u32,
         dpr: f64,
+        is_private: bool,
     },
     DestroyView {
         view_id: ViewId,
@@ -117,12 +171,32 @@ pub enum ViewCommand {
         height: u32,
         dpr: f64,
     },
+    SetVisible {
+        view_id: ViewId,
+        visible: bool,
+    },
     SetZoom {
         view_id: ViewId,
         zoom: f64,
     },
     ResetZoom {
         view_id: ViewId,
+    },
+    ToggleMute {
+        view_id: ViewId,
+    },
+    SelectAll {
+        view_id: ViewId,
+    },
+    CopySelection {
+        view_id: ViewId,
+    },
+    CutSelection {
+        view_id: ViewId,
+    },
+    PasteText {
+        view_id: ViewId,
+        text: String,
     },
     Mouse {
         view_id: ViewId,
@@ -279,6 +353,7 @@ fn run_engine_thread(
                     width,
                     height,
                     dpr,
+                    is_private,
                 } => {
                     let mut ctx = Box::new(CallbackContext {
                         view_id,
@@ -295,9 +370,22 @@ fn run_engine_thread(
                         on_link_unhover: Some(cb_on_link_unhover),
                         on_find_in_page: Some(cb_on_find_in_page),
                         on_background_color: Some(cb_on_background_color),
+                        on_nav_state: Some(cb_on_nav_state),
+                        on_favicon: Some(cb_on_favicon),
+                        on_cursor_change: Some(cb_on_cursor_change),
+                        on_audibility: Some(cb_on_audibility),
+                        on_crash: Some(cb_on_crash),
+                        on_clipboard_write: Some(cb_on_clipboard_write),
                     };
                     let ptr = unsafe {
-                        ffi::rweb_view_create(engine, width.max(1), height.max(1), dpr, callbacks)
+                        ffi::rweb_view_create(
+                            engine,
+                            width.max(1),
+                            height.max(1),
+                            dpr,
+                            is_private,
+                            callbacks,
+                        )
                     };
                     if !ptr.is_null() {
                         views.insert(view_id, OwnedView { ptr, _ctx: ctx });
@@ -349,6 +437,11 @@ fn run_engine_thread(
                         unsafe { ffi::rweb_view_resize(view.ptr, width, height, dpr) };
                     }
                 }
+                ViewCommand::SetVisible { view_id, visible } => {
+                    if let Some(view) = views.get(&view_id) {
+                        unsafe { ffi::rweb_view_set_visible(view.ptr, visible) };
+                    }
+                }
                 ViewCommand::SetZoom { view_id, zoom } => {
                     if let Some(view) = views.get(&view_id) {
                         unsafe { ffi::rweb_view_set_zoom(view.ptr, zoom) };
@@ -357,6 +450,31 @@ fn run_engine_thread(
                 ViewCommand::ResetZoom { view_id } => {
                     if let Some(view) = views.get(&view_id) {
                         unsafe { ffi::rweb_view_reset_zoom(view.ptr) };
+                    }
+                }
+                ViewCommand::ToggleMute { view_id } => {
+                    if let Some(view) = views.get(&view_id) {
+                        unsafe { ffi::rweb_view_toggle_mute(view.ptr) };
+                    }
+                }
+                ViewCommand::SelectAll { view_id } => {
+                    if let Some(view) = views.get(&view_id) {
+                        unsafe { ffi::rweb_view_select_all(view.ptr) };
+                    }
+                }
+                ViewCommand::CopySelection { view_id } => {
+                    if let Some(view) = views.get(&view_id) {
+                        unsafe { ffi::rweb_view_request_copy(view.ptr) };
+                    }
+                }
+                ViewCommand::CutSelection { view_id } => {
+                    if let Some(view) = views.get(&view_id) {
+                        unsafe { ffi::rweb_view_request_cut(view.ptr) };
+                    }
+                }
+                ViewCommand::PasteText { view_id, text } => {
+                    if let (Some(view), Ok(c_text)) = (views.get(&view_id), CString::new(text)) {
+                        unsafe { ffi::rweb_view_paste_text(view.ptr, c_text.as_ptr()) };
                     }
                 }
                 ViewCommand::Mouse {
@@ -589,5 +707,84 @@ unsafe extern "C" fn cb_on_background_color(user_data: *mut c_void, r: u8, g: u8
     let _ = ctx.tx.force_send(ViewEvent::BackgroundColor {
         view_id: ctx.view_id,
         rgb: [r, g, b],
+    });
+}
+
+unsafe extern "C" fn cb_on_nav_state(
+    user_data: *mut c_void,
+    can_go_back: bool,
+    can_go_forward: bool,
+) {
+    let Some(ctx) = (unsafe { with_ctx(user_data) }) else {
+        return;
+    };
+    let _ = ctx.tx.force_send(ViewEvent::NavState {
+        view_id: ctx.view_id,
+        can_go_back,
+        can_go_forward,
+    });
+}
+
+unsafe extern "C" fn cb_on_favicon(
+    user_data: *mut c_void,
+    rgba: *const u8,
+    width: u32,
+    height: u32,
+) {
+    let Some(ctx) = (unsafe { with_ctx(user_data) }) else {
+        return;
+    };
+    if rgba.is_null() || width == 0 || height == 0 {
+        return;
+    }
+    let byte_len = width.saturating_mul(height).saturating_mul(4) as usize;
+    let slice = unsafe { std::slice::from_raw_parts(rgba, byte_len) };
+    let _ = ctx.tx.force_send(ViewEvent::Favicon {
+        view_id: ctx.view_id,
+        frame: FrameBuffer {
+            width,
+            height,
+            rgba: slice.to_vec(),
+        },
+    });
+}
+
+unsafe extern "C" fn cb_on_cursor_change(user_data: *mut c_void, cursor_kind: u8) {
+    let Some(ctx) = (unsafe { with_ctx(user_data) }) else {
+        return;
+    };
+    let _ = ctx.tx.force_send(ViewEvent::CursorChanged {
+        view_id: ctx.view_id,
+        cursor: CursorKind::from(cursor_kind),
+    });
+}
+
+unsafe extern "C" fn cb_on_audibility(user_data: *mut c_void, is_audible: bool) {
+    let Some(ctx) = (unsafe { with_ctx(user_data) }) else {
+        return;
+    };
+    let _ = ctx.tx.force_send(ViewEvent::AudibilityChanged {
+        view_id: ctx.view_id,
+        is_audible,
+    });
+}
+
+unsafe extern "C" fn cb_on_crash(user_data: *mut c_void, failed_url_utf8: *const c_char) {
+    let Some(ctx) = (unsafe { with_ctx(user_data) }) else {
+        return;
+    };
+    let _ = ctx.tx.force_send(ViewEvent::Crashed {
+        view_id: ctx.view_id,
+        failed_url: unsafe { cstr_to_string(failed_url_utf8) },
+    });
+}
+
+unsafe extern "C" fn cb_on_clipboard_write(user_data: *mut c_void, text_utf8: *const c_char) {
+    let Some(ctx) = (unsafe { with_ctx(user_data) }) else {
+        return;
+    };
+    let _ = ctx.tx.force_send(ViewEvent::ClipboardWrite {
+        view_id: ctx.view_id,
+        text: unsafe { cstr_to_string(text_utf8) },
     });
 }

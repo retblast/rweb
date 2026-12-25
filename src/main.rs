@@ -28,6 +28,7 @@ fn run_smoke_test(url: Option<String>) -> ExitCode {
         width: 800,
         height: 600,
         dpr: 1.0,
+        is_private: false,
     }) {
         eprintln!("rweb smoke-test: create view failed: {err}");
         return ExitCode::FAILURE;
