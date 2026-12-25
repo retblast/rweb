@@ -28,6 +28,9 @@
 #include <string>
 #include <vector>
 
+static_assert(sizeof(URL::FFI::UrlComponents) == 36, "UrlComponents ABI mismatch with liblagom-url");
+static_assert(sizeof(RequestServer::SiteBinding) == 1, "SiteBinding ABI mismatch with liblagom-requests");
+
 namespace {
 
 uint8_t map_cursor(Gfx::Cursor const& cursor)

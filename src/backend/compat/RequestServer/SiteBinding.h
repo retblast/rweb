@@ -1,12 +1,12 @@
 #pragma once
 
-#include <AK/Optional.h>
-#include <AK/Utf16String.h>
+#include <AK/Types.h>
 
 namespace RequestServer {
 
-struct SiteBinding {
-    Optional<Utf16String> top_level_site;
+enum class SiteBinding : u8 {
+    Unbound,
+    Bound,
 };
 
 }

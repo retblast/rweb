@@ -33,8 +33,72 @@
           noto-fonts-color-emoji
         ];
       };
+      browser = pkgs.rustPlatform.buildRustPackage {
+        pname = "rweb";
+        version = (builtins.fromTOML (builtins.readFile ./Cargo.toml)).package.version;
+        src = lib.fileset.toSource {
+          root = ./.;
+          fileset = lib.fileset.unions [
+            ./Cargo.toml
+            ./Cargo.lock
+            ./build.rs
+            ./src
+          ];
+        };
+        strictDeps = true;
+        cargoLock = {
+          lockFile = ./Cargo.lock;
+          outputHashes = {
+            "gpui-0.3.0" = "sha256-8faO4+Jn8LHevyXm+OvWq5AkSaWZUFaHT98/LBmBdKA=";
+            "meniscus-core-0.3.0" = "sha256-LDHl52Jvo8+ZXpbIk1qDJ2mhpSh5c52KRW7UIEIa8SY=";
+            "zed-font-kit-0.14.1-zed" = "sha256-KXygi0olNQi5yM8eaJVykNDtbPMDjT+cWPBF8UrtXR4=";
+            "wasm_thread-0.3.3" = "sha256-+lRLCIk0S6Y5ORYjDKsYYHia2FtoSoh+rWkQh7mnPBE=";
+          };
+        };
+        LADYBIRD_PREFIX = "${pkgs.ladybird}";
+        nativeBuildInputs = tools ++ [
+          pkgs.autoPatchelfHook
+          pkgs.makeWrapper
+        ];
+        buildInputs = libraries;
+        runtimeDependencies = map lib.getLib libraries;
+        preCheck = ''
+          export HOME="$TMPDIR/home"
+          mkdir -p "$HOME"
+          export FONTCONFIG_FILE=${fonts}
+        '';
+        postInstall = ''
+          mkdir -p "$out/share/applications"
+          cat > "$out/share/applications/rweb.desktop" <<EOF
+          [Desktop Entry]
+          Type=Application
+          Name=rweb
+          GenericName=Web Browser
+          Exec=$out/bin/rweb %U
+          Icon=web-browser
+          Categories=Network;WebBrowser;
+          MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;
+          Terminal=false
+          EOF
+          wrapProgram "$out/bin/rweb" \
+            --set-default LADYBIRD_PREFIX "${pkgs.ladybird}" \
+            --run 'if [[ -z "$FONTCONFIG_FILE" && ! -r /etc/fonts/fonts.conf ]]; then export FONTCONFIG_FILE=${fonts}; fi'
+        '';
+        meta = {
+          description = "Native Wayland web browser powered by GPUI, Meniscus, and Ladybird";
+          mainProgram = "rweb";
+        };
+      };
     in
     {
+      packages.${system}.default = browser;
+      overlays.default = final: prev: { rweb = self.packages.${system}.default; };
+      apps.${system}.default = {
+        type = "app";
+        program = lib.getExe browser;
+        meta.description = "Native Wayland web browser";
+      };
+
       devShells.${system}.default = pkgs.mkShell {
         strictDeps = true;
         packages =
