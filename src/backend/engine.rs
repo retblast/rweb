@@ -270,6 +270,7 @@ pub struct EngineHandle {
 
 impl EngineHandle {
     pub fn start() -> Result<Self> {
+        ensure_gl_library_path();
         let prefix = std::env::var("LADYBIRD_PREFIX")
             .ok()
             .filter(|s| !s.is_empty())
@@ -309,6 +310,31 @@ impl Drop for EngineHandle {
         if let Some(handle) = self.thread.take() {
             let _ = handle.join();
         }
+    }
+}
+
+fn ensure_gl_library_path() {
+    let Some(gl_libs) = option_env!("RWEB_GL_LIB_PATH") else {
+        return;
+    };
+    if gl_libs.is_empty() {
+        return;
+    }
+    let current = std::env::var("LD_LIBRARY_PATH").unwrap_or_default();
+    if current
+        .split(':')
+        .any(|p| gl_libs.split(':').any(|g| g == p))
+    {
+        return;
+    }
+    let updated = if current.is_empty() {
+        gl_libs.to_owned()
+    } else {
+        format!("{gl_libs}:{current}")
+    };
+    // Called once before spawning the Ladybird engine thread or helper processes.
+    unsafe {
+        std::env::set_var("LD_LIBRARY_PATH", updated);
     }
 }
 

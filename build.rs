@@ -4,6 +4,7 @@ fn main() {
     println!("cargo:rerun-if-changed=src/backend/ladybird_shim.h");
     println!("cargo:rerun-if-changed=src/backend/ladybird_shim.cpp");
     println!("cargo:rerun-if-env-changed=LADYBIRD_PREFIX");
+    println!("cargo:rerun-if-env-changed=RWEB_GL_LIB_PATH");
 
     let prefix = env::var("LADYBIRD_PREFIX")
         .map(PathBuf::from)
@@ -63,4 +64,9 @@ fn main() {
     }
 
     println!("cargo:rustc-env=RWEB_LADYBIRD_PREFIX={}", prefix.display());
+    if let Ok(gl_path) = env::var("RWEB_GL_LIB_PATH")
+        && !gl_path.is_empty()
+    {
+        println!("cargo:rustc-env=RWEB_GL_LIB_PATH={gl_path}");
+    }
 }

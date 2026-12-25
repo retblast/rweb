@@ -22,7 +22,7 @@ use meniscus_core::theme::{SurfaceTag, Tokens};
 use meniscus_ui::{
     button, compositor, controls,
     icons::{self, IconName},
-    level, materials,
+    level, materials, tab,
     text_input::{Input, InputEvent, InputState},
     toast::{ToastData, toast_card},
     widget,
@@ -1187,6 +1187,8 @@ impl BrowserView {
     ) -> AnyElement {
         let (frost_bg, ink, muted) = materials::frost_palette(tokens);
         let accent = materials::to_rgba(tokens.accent);
+        let edge = materials::to_rgba(tokens.meniscus().paper.edge);
+        let active_tab_bg = materials::to_rgba(tokens.river_slate.face);
         let omnibox_focused = self.omnibox.read(cx).focus_handle(cx).is_focused(window);
         let active_url = self
             .active_tab_ref()
@@ -1198,76 +1200,96 @@ impl BrowserView {
         let can_fwd = self.active_tab_ref().is_some_and(|t| t.can_go_forward);
         let is_bookmarked = self.data.is_bookmarked(&active_url);
 
-        let mut tab_strip = div()
-            .id("rweb-tab-strip")
+        let mut tabs_row = div()
             .flex()
             .items_center()
-            .gap(px(6.))
+            .gap(px(4.))
+            .min_w_0()
             .overflow_hidden();
 
-        for (index, tab) in self.tabs.iter().enumerate() {
+        for (index, tab_state) in self.tabs.iter().enumerate() {
             let selected = index == self.active_tab;
-            let title = tab.display_title();
-            let short_title = truncate_label(&title, 22);
-            let loading_dot = tab.is_loading;
-            let is_private = tab.is_private;
-            let favicon = tab.favicon.clone();
-            let is_audible = tab.is_audible;
-            let is_muted = tab.is_muted;
-            let tab_id = tab.id;
+            let title = tab_state.display_title();
+            let short_title = truncate_label(&title, 20);
+            let loading_dot = tab_state.is_loading;
+            let is_private = tab_state.is_private;
+            let favicon = tab_state.favicon.clone();
+            let is_audible = tab_state.is_audible;
+            let is_muted = tab_state.is_muted;
+            let tab_id = tab_state.id;
+            let show_close = self.tabs.len() > 1;
 
-            let label_el = div()
+            let leading = if loading_dot {
+                div()
+                    .w(px(6.))
+                    .h(px(6.))
+                    .rounded_full()
+                    .bg(accent)
+                    .into_any_element()
+            } else if let Some(fav) = favicon {
+                img(fav).w(px(14.)).h(px(14.)).into_any_element()
+            } else if is_private {
+                icons::sized_icon(IconName::AppWindow, 13., accent).into_any_element()
+            } else {
+                icons::sized_icon(IconName::LayoutDashboard, 12., muted).into_any_element()
+            };
+
+            let mut tab_card = div()
+                .id(SharedString::from(format!("rweb-tab-{index}")))
+                .h(px(30.))
+                .min_w(px(110.))
+                .max_w(px(210.))
+                .px(px(10.))
                 .flex()
                 .items_center()
+                .justify_between()
                 .gap(px(6.))
-                .when(loading_dot, |el| {
-                    el.child(div().w(px(6.)).h(px(6.)).rounded_full().bg(accent))
+                .rounded(px(tokens.radii.field))
+                .cursor_pointer()
+                .when(selected, |el| {
+                    el.bg(active_tab_bg).border_1().border_color(edge)
                 })
-                .when(!loading_dot, |el| {
-                    if let Some(fav) = favicon {
-                        el.child(img(fav).w(px(14.)).h(px(14.)))
-                    } else {
-                        el
-                    }
-                })
-                .when(is_private, |el| {
-                    el.child(div().text_xs().text_color(accent).child("P"))
-                })
-                .child(div().text_xs().text_color(ink).child(short_title));
+                .when(!selected, |el| el.opacity(0.76))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, window, cx| {
+                        this.switch_tab(index, window, cx);
+                    }),
+                )
+                .on_mouse_down(
+                    MouseButton::Middle,
+                    cx.listener(move |this, _, window, cx| {
+                        this.close_tab(index, window, cx);
+                    }),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .min_w_0()
+                        .overflow_hidden()
+                        .child(leading)
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(if selected { ink } else { muted })
+                                .truncate()
+                                .child(short_title),
+                        ),
+                );
 
-            tab_strip = tab_strip.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(2.))
-                    .child(button::button(
-                        SharedString::from(format!("rweb-tab-{index}")),
-                        SharedString::from(title),
-                        label_el,
-                        Some(selected),
-                        true,
-                        tokens,
-                        cx.listener(move |this, _, window, cx| {
-                            this.switch_tab(index, window, cx);
-                        }),
-                    ))
-                    .when(is_audible, |el| {
-                        el.child(button::icon_button(
-                            SharedString::from(format!("rweb-tab-mute-{index}")),
-                            if is_muted { "Unmute tab" } else { "Mute tab" },
-                            icons::sized_icon(
-                                if is_muted {
-                                    IconName::VolumeX
-                                } else {
-                                    IconName::Volume2
-                                },
-                                12.,
-                                if is_muted { muted } else { accent },
-                            ),
-                            Some(is_muted),
-                            true,
-                            tokens,
+            if is_audible {
+                tab_card = tab_card.child(
+                    div()
+                        .id(SharedString::from(format!("rweb-tab-mute-{index}")))
+                        .p(px(2.))
+                        .rounded(px(4.))
+                        .cursor_pointer()
+                        .on_mouse_down(
+                            MouseButton::Left,
                             cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
                                 if let Some(t) = this.tabs.iter_mut().find(|t| t.id == tab_id) {
                                     t.is_muted = !t.is_muted;
                                 }
@@ -1276,25 +1298,41 @@ impl BrowserView {
                                     .send(ViewCommand::ToggleMute { view_id: tab_id });
                                 cx.notify();
                             }),
-                        ))
-                    })
-                    .when(self.tabs.len() > 1, |el| {
-                        el.child(button::icon_button(
-                            SharedString::from(format!("rweb-tab-close-{index}")),
-                            "Close tab",
-                            icons::sized_icon(IconName::X, 12., muted),
-                            None,
-                            true,
-                            tokens,
+                        )
+                        .child(icons::sized_icon(
+                            if is_muted {
+                                IconName::VolumeX
+                            } else {
+                                IconName::Volume2
+                            },
+                            12.,
+                            if is_muted { muted } else { accent },
+                        )),
+                );
+            }
+
+            if show_close {
+                tab_card = tab_card.child(
+                    div()
+                        .id(SharedString::from(format!("rweb-tab-close-{index}")))
+                        .p(px(2.))
+                        .rounded(px(4.))
+                        .cursor_pointer()
+                        .on_mouse_down(
+                            MouseButton::Left,
                             cx.listener(move |this, _, window, cx| {
+                                cx.stop_propagation();
                                 this.close_tab(index, window, cx);
                             }),
-                        ))
-                    }),
-            );
+                        )
+                        .child(icons::sized_icon(IconName::X, 11., muted)),
+                );
+            }
+
+            tabs_row = tabs_row.child(tab_card);
         }
 
-        tab_strip = tab_strip.child(button::icon_button(
+        let new_tab_btn = button::icon_button(
             "rweb-new-tab",
             "New tab",
             div().text_sm().text_color(ink).child("+"),
@@ -1306,45 +1344,83 @@ impl BrowserView {
                 let focus = this.omnibox.read(cx).focus_handle(cx);
                 window.focus(&focus, cx);
             }),
-        ));
+        );
 
-        let lock_btn = button::icon_button(
-            "rweb-site-info-btn",
-            "Site information",
-            if is_secure {
+        let top_bar = tab::tab_strip(
+            "rweb-tab-strip",
+            tabs_row,
+            Some(new_tab_btn.into_any_element()),
+            |_, window, _| {
+                window.start_window_move();
+            },
+        );
+
+        let lock_btn = div()
+            .id("rweb-site-info-btn")
+            .p(px(4.))
+            .rounded(px(6.))
+            .cursor_pointer()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.site_info_open = !this.site_info_open;
+                    cx.notify();
+                }),
+            )
+            .child(if is_secure {
                 icons::sized_icon(IconName::Lock, 13., accent)
             } else {
                 icons::sized_icon(IconName::Info, 13., muted)
-            },
-            Some(self.site_info_open),
-            true,
-            tokens,
-            cx.listener(|this, _, _, cx| {
-                this.site_info_open = !this.site_info_open;
-                cx.notify();
-            }),
-        );
+            });
+
+        let bookmark_inline = div()
+            .id("rweb-bookmark-btn")
+            .p(px(4.))
+            .rounded(px(6.))
+            .cursor_pointer()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.toggle_bookmark(cx);
+                }),
+            )
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(if is_bookmarked { accent } else { muted })
+                    .child(if is_bookmarked { "★" } else { "☆" }),
+            );
 
         let omnibox_field = controls::field("rweb-omnibox".into(), omnibox_focused, tokens)
             .flex_1()
             .flex()
             .items_center()
-            .gap(px(8.))
-            .px(px(6.))
-            .h(px(36.))
+            .gap(px(6.))
+            .px(px(8.))
+            .h(px(34.))
             .child(lock_btn)
-            .child(div().flex_1().child(Input::new(&self.omnibox)));
+            .child(div().flex_1().min_w_0().child(Input::new(&self.omnibox)))
+            .child(bookmark_inline);
 
-        let reload_label = if is_loading { "x" } else { "↻" };
+        let reload_icon = if is_loading {
+            icons::sized_icon(IconName::X, 13., ink).into_any_element()
+        } else {
+            div()
+                .text_sm()
+                .text_color(ink)
+                .child("↻")
+                .into_any_element()
+        };
+
         let toolbar = div()
             .id("rweb-toolbar")
             .flex()
             .items_center()
-            .gap(px(6.))
+            .gap(px(4.))
             .child(button::icon_button(
                 "rweb-nav-back",
                 "Back",
-                icons::sized_icon(IconName::ArrowLeft, 15., if can_back { ink } else { muted }),
+                icons::sized_icon(IconName::ArrowLeft, 14., if can_back { ink } else { muted }),
                 None,
                 can_back,
                 tokens,
@@ -1359,7 +1435,7 @@ impl BrowserView {
                 "Forward",
                 icons::sized_icon(
                     IconName::ChevronRight,
-                    15.,
+                    14.,
                     if can_fwd { ink } else { muted },
                 ),
                 None,
@@ -1374,7 +1450,7 @@ impl BrowserView {
             .child(button::icon_button(
                 "rweb-nav-reload",
                 if is_loading { "Stop" } else { "Reload" },
-                div().text_sm().text_color(ink).child(reload_label),
+                reload_icon,
                 None,
                 true,
                 tokens,
@@ -1404,23 +1480,9 @@ impl BrowserView {
             ))
             .child(omnibox_field)
             .child(button::icon_button(
-                "rweb-bookmark-btn",
-                "Bookmark",
-                div()
-                    .text_sm()
-                    .text_color(if is_bookmarked { accent } else { muted })
-                    .child(if is_bookmarked { "★" } else { "☆" }),
-                Some(is_bookmarked),
-                true,
-                tokens,
-                cx.listener(|this, _, _, cx| {
-                    this.toggle_bookmark(cx);
-                }),
-            ))
-            .child(button::icon_button(
                 "rweb-palette-btn",
                 "Quick switcher",
-                div().text_xs().text_color(ink).child("K"),
+                icons::sized_icon(IconName::Grid2x2, 14., ink),
                 Some(self.palette_open),
                 true,
                 tokens,
@@ -1470,16 +1532,15 @@ impl BrowserView {
             .relative()
             .flex()
             .flex_col()
-            .gap(px(8.))
-            .p(px(10.))
-            .rounded(px(tokens.radii.container))
+            .gap(px(6.))
+            .px(px(10.))
+            .pt(px(8.))
+            .pb(px(8.))
+            .border_b_1()
+            .border_color(edge)
             .bg(frost_bg)
-            .child(compositor::surface_hint(
-                tokens.radii.container,
-                SurfaceTag::Frost,
-                prefs,
-            ))
-            .child(tab_strip)
+            .child(compositor::surface_hint(0., SurfaceTag::Frost, prefs))
+            .child(top_bar)
             .child(toolbar);
 
         if self.data.show_bookmarks_bar && !self.data.bookmarks.is_empty() {
@@ -1487,7 +1548,8 @@ impl BrowserView {
                 .id("rweb-bookmarks-bar")
                 .flex()
                 .items_center()
-                .gap(px(6.))
+                .gap(px(4.))
+                .pt(px(2.))
                 .overflow_hidden();
             for (i, bm) in self.data.bookmarks.iter().take(12).enumerate() {
                 let url = bm.url.clone();
@@ -1509,7 +1571,15 @@ impl BrowserView {
 
         chrome
             .when(is_loading, |el| {
-                el.child(div().h(px(2.)).w_full().rounded_full().bg(accent))
+                el.child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .bottom_0()
+                        .h(px(2.))
+                        .bg(accent),
+                )
             })
             .into_any_element()
     }
@@ -1655,7 +1725,6 @@ impl BrowserView {
             .relative()
             .flex_1()
             .overflow_hidden()
-            .rounded(px(tokens.radii.container))
             .bg(bg_color)
             .cursor(cursor_style)
             .track_focus(&self.viewport_focus)
@@ -2338,10 +2407,8 @@ impl Render for BrowserView {
         div()
             .id("rweb-shell")
             .size_full()
-            .p(px(10.))
             .flex()
             .flex_col()
-            .gap(px(8.))
             .bg(shell_bg)
             .on_key_down(cx.listener(Self::handle_global_keydown))
             .on_key_up(cx.listener(Self::handle_global_keyup))

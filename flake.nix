@@ -13,9 +13,11 @@
         freetype
         libdrm
         libgcc
+        libglvnd
         libx11
         libxcb
         libxkbcommon
+        mesa
         openssl
         vulkan-loader
         wayland
@@ -56,6 +58,11 @@
           };
         };
         LADYBIRD_PREFIX = "${pkgs.ladybird}";
+        RWEB_GL_LIB_PATH = lib.makeLibraryPath [
+          pkgs.libglvnd
+          pkgs.mesa
+          pkgs.vulkan-loader
+        ];
         nativeBuildInputs = tools ++ [
           pkgs.autoPatchelfHook
           pkgs.makeWrapper
@@ -82,6 +89,13 @@
           EOF
           wrapProgram "$out/bin/rweb" \
             --set-default LADYBIRD_PREFIX "${pkgs.ladybird}" \
+            --prefix LD_LIBRARY_PATH : "${
+              lib.makeLibraryPath [
+                pkgs.libglvnd
+                pkgs.mesa
+                pkgs.vulkan-loader
+              ]
+            }" \
             --run 'if [[ -z "$FONTCONFIG_FILE" && ! -r /etc/fonts/fonts.conf ]]; then export FONTCONFIG_FILE=${fonts}; fi'
         '';
         meta = {
@@ -116,6 +130,11 @@
           ]);
         buildInputs = libraries;
         LADYBIRD_PREFIX = "${pkgs.ladybird}";
+        RWEB_GL_LIB_PATH = lib.makeLibraryPath [
+          pkgs.libglvnd
+          pkgs.mesa
+          pkgs.vulkan-loader
+        ];
         LD_LIBRARY_PATH = lib.makeLibraryPath libraries;
         FONTCONFIG_FILE = fonts;
       };
