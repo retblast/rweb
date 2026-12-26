@@ -787,7 +787,8 @@ impl Render for BrowserView {
         compositor::configure_window(window, &tokens, true);
         self.last_sent_size = self.viewport_size.get();
 
-        let chrome = self.render_chrome(&tokens, window, cx);
+        let toolbar = self.render_toolbar(&tokens, window, cx);
+        let viewport = self.render_viewport(&tokens, window, cx);
         let content = div()
             .size_full()
             .flex()
@@ -798,8 +799,10 @@ impl Render for BrowserView {
             .capture_key_down(cx.listener(Self::capture_switcher))
             .on_key_down(cx.listener(Self::handle_global_keydown))
             .on_key_up(cx.listener(Self::handle_global_keyup))
-            .child(compositor::overlay_layer(window, chrome))
-            .child(self.render_viewport(&tokens, window, cx));
+            .child(compositor::overlay_layer(window, toolbar))
+            // Tabs fuse to the viewport below them (ear + sheet), so the
+            // page fits the tab content area with matching rounded corners.
+            .child(self.render_tabs_folder(&tokens, window, cx, viewport));
         panel::window_shell("rweb-shell", content, &tokens).into_any_element()
     }
 }

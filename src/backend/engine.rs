@@ -321,9 +321,12 @@ fn ensure_gl_library_path() {
         return;
     }
     let current = std::env::var("LD_LIBRARY_PATH").unwrap_or_default();
-    if current
+    // Return only when every GL/Vulkan path is already present; the old
+    // `any` check skipped the fixup when just one path overlapped.
+    if gl_libs
         .split(':')
-        .any(|p| gl_libs.split(':').any(|g| g == p))
+        .filter(|p| !p.is_empty())
+        .all(|g| current.split(':').any(|p| p == g))
     {
         return;
     }

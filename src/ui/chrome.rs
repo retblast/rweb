@@ -5,13 +5,13 @@ use meniscus_core::theme::Tokens;
 use meniscus_ui::{
     button, controls,
     icons::{self, IconName},
-    level, materials,
+    materials,
     row::Row,
     text_input::Input,
 };
 
 impl BrowserView {
-    pub(super) fn render_chrome(
+    pub(super) fn render_toolbar(
         &mut self,
         tokens: &Tokens,
         window: &Window,
@@ -29,7 +29,6 @@ impl BrowserView {
         let can_fwd = self.active_tab_ref().is_some_and(|t| t.can_go_forward);
         let is_bookmarked = self.data.is_bookmarked(&active_url);
 
-        let top_bar = self.render_tabs(tokens, window, cx);
         let lock_btn = button::icon_button(
             "rweb-site-info-btn",
             "Site information",
@@ -191,7 +190,6 @@ impl BrowserView {
             .flex_col()
             .gap(px(8.))
             .p(px(CHROME_INSET))
-            .child(top_bar)
             .child(toolbar);
 
         if self.data.show_bookmarks_bar && !self.data.bookmarks.is_empty() {
@@ -218,9 +216,9 @@ impl BrowserView {
             chrome = chrome.child(bar);
         }
 
-        let chrome = chrome.when(is_loading, |el| {
-            el.child(level::loading_bar("rweb-progress", tokens))
-        });
+        // Loading is shown per-tab via the tab status slot; no animated
+        // progress bar here (Ladybird reports only is_loading, no percent).
+        let _ = is_loading;
         materials::ambient_chrome(chrome, tokens.radii.container, tokens)
             .id("rweb-chrome")
             .flex_shrink_0()

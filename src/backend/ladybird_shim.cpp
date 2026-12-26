@@ -23,6 +23,7 @@
 #include <LibWebView/HeadlessWebView.h>
 #include <LibWebView/Menu.h>
 
+#include <cstdio>
 #include <algorithm>
 #include <cstring>
 #include <string>
@@ -119,6 +120,11 @@ public:
         auto view = adopt_own(*new RwebWebView(move(theme), viewport_size, privacy, callbacks));
         view->m_device_pixel_ratio = dpr > 0.0 ? dpr : 1.0;
         view->initialize_tab(Web::HTML::VisibilityState::Visible);
+        // GPU presentation (presents_from_cpu_memory(false)) yields
+        // SharedImageBuffer DMA-BUFs, not CPU bitmaps. GPUI cannot import
+        // DMA-BUF textures yet (retblast/gpui#8), so keep CPU presentation
+        // until that lands; emit_current_frame() logs what the compositor
+        // actually produced so a future flip is observable.
         view->set_presents_from_cpu_memory(true);
         view->set_has_system_focus(true);
         view->set_window_size({ static_cast<int>(viewport_size.width().value()), static_cast<int>(viewport_size.height().value()) });
@@ -333,8 +339,16 @@ private:
             return;
 
         auto bitmap = buf->bitmap_if_present();
-        if (!bitmap)
+        if (!bitmap) {
+            static bool logged_missing_bitmap = false;
+            if (!logged_missing_bitmap) {
+                logged_missing_bitmap = true;
+                std::fprintf(stderr, "rweb: frame has no CPU bitmap (presents_from_cpu_memory=%d); "
+                                     "GPU/DMA-BUF presentation cannot be displayed until GPUI imports DMA-BUF textures\n",
+                             presents_from_cpu_memory() ? 1 : 0);
+            }
             return;
+        }
 
         auto const bmp_size = bitmap->size();
         int width = bmp_size.width();
@@ -417,6 +431,16 @@ RwebEngine* rweb_engine_create(const char* ladybird_prefix, const char** error_o
         return nullptr;
     }
     engine->app = app_or_err.release_value();
+    // GPU device identity is reported by Ladybird's compositor, not chosen
+    // by the platform. Log it so Vulkan/compositor init failures are visible
+    // instead of silently falling back to CPU presentation.
+    engine->app->when_compositor_gpu_device_identity_is_known([](Optional<Gfx::GpuDeviceIdentity> const& identity) {
+        if (identity.has_value()) {
+            std::fprintf(stderr, "rweb: compositor GPU device identity reported (%zu bytes)\n", identity->bytes.size());
+        } else {
+            std::fprintf(stderr, "rweb: compositor reported no GPU device identity; CPU presentation in effect\n");
+        }
+    });
 
     std::string theme_path = prefix + "/share/Lagom/themes/Dark.ini";
     auto theme_or_err = Gfx::load_system_theme(ByteString(theme_path.c_str()));

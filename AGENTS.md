@@ -42,7 +42,7 @@ To add knowledge, put a Markdown file in `agents/` and list it in
 | Task | Entry point | Evidence |
 | --- | --- | --- |
 | Ladybird C++ bridge | `build.rs`, `src/backend/` | Compiled shim and engine tests |
-| Browser state and tabs | `src/browser/` | Unit tests for navigation, tabs, history, bookmarks |
+| Browser state and tabs | `src/ui/browser_view.rs`, `src/ui/tabs.rs` | Unit tests for navigation, tabs, history, bookmarks |
 | Meniscus chrome and UI | `src/ui/`, `docs/mocks/rweb.html` | HTML mock reference and GPUI compile/smoke checks |
 | Theme and blur | `src/theme.rs`, `src/blur.rs` | Appearance fallback and blur capability wiring |
 | Persistence | `src/store.rs` | Round-trip JSON tests |

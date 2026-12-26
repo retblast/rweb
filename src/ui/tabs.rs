@@ -3,7 +3,7 @@ use crate::{
     backend::{ViewCommand, ViewId},
     startpage::NEWTAB_URL,
 };
-use gpui::{AnyElement, Context, Window, div, prelude::*};
+use gpui::{AnyElement, Context, Window, div, prelude::*, px};
 use meniscus_core::theme::Tokens;
 use meniscus_ui::{
     button,
@@ -56,12 +56,31 @@ impl BrowserView {
         }
     }
 
-    pub(super) fn render_tabs(
+    pub(super) fn render_tabs_folder(
         &mut self,
         tokens: &Tokens,
         window: &Window,
         cx: &mut Context<Self>,
+        panel_content: AnyElement,
     ) -> AnyElement {
+        let strip = self.build_tab_strip(tokens, window, cx);
+        let folder = tab::grouped_tabs_folder(
+            strip,
+            panel_content,
+            |_, window, _| window.start_window_move(),
+            tokens,
+            window,
+            cx,
+        );
+        div().flex_1().min_h_0().child(folder).into_any_element()
+    }
+
+    fn build_tab_strip(
+        &mut self,
+        tokens: &Tokens,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> tab::GroupedTabStrip {
         let ink = materials::bar_inks(tokens).0;
         let mut tools = div().flex().items_center();
         // The pinned grouped pane has no accessory or middle-click callback.
@@ -117,21 +136,35 @@ impl BrowserView {
                         this.close_tab(index, window, cx);
                         window.focus(&this.viewport_focus, cx);
                     }));
-                let pane = tab::GroupedTabPane {
-                    id: id.clone().into(),
-                    close_label: format!("Close {title}").into(),
-                    label: title.into(),
-                    icon: Some(if state.is_private {
-                        IconName::AppWindow
-                    } else {
-                        IconName::Globe
-                    }),
-                    on_select: Box::new(cx.listener(move |this, _, window, cx| {
+                let mut pane = tab::GroupedTabPane::new(
+                    id.clone(),
+                    title.clone(),
+                    Box::new(cx.listener(move |this, _, window, cx| {
                         this.switch_tab(index, window, cx);
                         window.focus(&this.viewport_focus, cx);
                     })),
-                    on_close: (self.tabs.len() > 1).then_some(close),
-                };
+                );
+                pane.icon = Some(if state.is_private {
+                    IconName::AppWindow
+                } else {
+                    IconName::Globe
+                });
+                pane.close_label = format!("Close {title}").into();
+                pane.middle_click_close = true;
+                pane.on_close = (self.tabs.len() > 1).then_some(close);
+                // Loading state: a small status dot in the tab itself.
+                // Ladybird reports only is_loading (no progress percent),
+                // so there is no determinate bar to draw.
+                if state.is_loading {
+                    pane.status = Some(
+                        div()
+                            .w(px(8.))
+                            .h(px(8.))
+                            .rounded_full()
+                            .bg(gpui::rgba(0x35_84_e4_ff))
+                            .into_any_element(),
+                    );
+                }
                 tab::GroupedTabEntry {
                     id: id.into(),
                     panes: vec![pane],
@@ -143,7 +176,7 @@ impl BrowserView {
         let reorder = cx.weak_entity();
         let cycle = cx.weak_entity();
         let owner = cx.entity_id();
-        let strip = tab::GroupedTabStrip::new(
+        tab::GroupedTabStrip::new(
             "rweb-tab-strip",
             "Open tabs",
             groups,
@@ -160,15 +193,8 @@ impl BrowserView {
         })
         .with_cycle(move |previous, window, cx| {
             let _ = cycle.update(cx, |this, cx| this.cycle_tab(previous, window, cx));
-        });
-        let tabs = tab::grouped_tabs(strip, tokens, window, cx);
-        tab::tab_strip(
-            "rweb-titlebar",
-            tabs,
-            Some(tools.into_any_element()),
-            |_, window, _| window.start_window_move(),
-        )
-        .into_any_element()
+        })
+        .with_trailing(tools)
     }
 }
 
