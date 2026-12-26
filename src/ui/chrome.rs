@@ -9,6 +9,7 @@ use meniscus_ui::{
     row::Row,
     text_input::Input,
 };
+
 impl BrowserView {
     pub(super) fn render_chrome(
         &self,

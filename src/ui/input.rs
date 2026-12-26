@@ -7,6 +7,7 @@ use gpui::{
     Context, Focusable, KeyDownEvent, KeyUpEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
     MouseUpEvent, ScrollDelta, ScrollEvent, Window,
 };
+
 impl BrowserView {
     pub(super) fn handle_global_keydown(
         &mut self,
@@ -251,7 +252,10 @@ impl BrowserView {
             return;
         }
 
-        if !input_focused && let Some(tab) = self.active_tab_ref() {
+        if !input_focused
+            && self.viewport_focus.is_focused(window)
+            && let Some(tab) = self.active_tab_ref()
+        {
             if mods.control && key.eq_ignore_ascii_case("c") {
                 let _ = self
                     .engine

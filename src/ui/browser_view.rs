@@ -3,22 +3,18 @@ use crate::{
     startpage::{self, NEWTAB_URL},
     store::{BrowserData, DataStore, SavedTab},
     theme::Theme,
-    ui::palette::{self, PaletteAction},
+    ui::palette::PaletteAction,
 };
 use gpui::{
-    AnyElement, ClipboardItem, Context, CursorStyle, Entity, FocusHandle, Focusable,
-    InteractiveElement, IntoElement, MouseButton, Render, RenderImage, SharedString, Window,
-    canvas, div, img, prelude::*, px,
+    ClipboardItem, Context, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
+    Render, RenderImage, Window, div, prelude::*,
 };
 use image::{Frame, RgbaImage};
 use meniscus_core::theme::Tokens;
 use meniscus_ui::{
-    button, compositor, controls,
-    icons::{self, IconName},
-    level, materials, tab,
-    text_input::{Input, InputEvent, InputState},
-    toast::{ToastData, toast_card},
-    widget,
+    compositor, controls, tab,
+    text_input::{InputEvent, InputState},
+    toast::ToastData,
 };
 use smallvec::smallvec;
 use std::{
@@ -32,7 +28,7 @@ use std::{
 pub(super) struct TabState {
     pub(super) id: ViewId,
     pub(super) url: String,
-    pub(super) title: String,
+    title: String,
     pub(super) is_private: bool,
     pub(super) is_loading: bool,
     pub(super) is_audible: bool,
@@ -45,7 +41,6 @@ pub(super) struct TabState {
     pub(super) hover_link: Option<String>,
     pub(super) bg_rgb: [u8; 3],
     pub(super) frame: Option<Arc<RenderImage>>,
-    pub(super) frame_size: (u32, u32),
 }
 
 impl TabState {
@@ -71,7 +66,6 @@ impl TabState {
             hover_link: None,
             bg_rgb: [15, 22, 28],
             frame: None,
-            frame_size: (0, 0),
         }
     }
 
@@ -125,6 +119,8 @@ pub struct BrowserView {
     pub(super) find_status: String,
     pub(super) drawer_open: bool,
     pub(super) drawer_tab: DrawerTab,
+    pub(super) drawer_scroll: controls::PageScroll,
+    pub(super) palette_scroll: controls::PageScroll,
     pub(super) palette_open: bool,
     pub(super) site_info_open: bool,
     pub(super) context_menu_pos: Option<(f32, f32)>,
@@ -204,6 +200,8 @@ impl BrowserView {
             find_status: String::new(),
             drawer_open: false,
             drawer_tab: DrawerTab::Bookmarks,
+            drawer_scroll: Default::default(),
+            palette_scroll: Default::default(),
             palette_open: false,
             site_info_open: false,
             context_menu_pos: None,
@@ -236,15 +234,19 @@ impl BrowserView {
         })
         .detach();
 
-        cx.subscribe(&library_filter, |_, _, event: &InputEvent, cx| {
+        cx.subscribe(&library_filter, |this, _, event: &InputEvent, cx| {
             if *event == InputEvent::Change {
+                this.drawer_scroll.cancel();
+                this.drawer_scroll.set_offset(Default::default());
                 cx.notify();
             }
         })
         .detach();
 
-        cx.subscribe(&palette_input, |_, _, event: &InputEvent, cx| {
+        cx.subscribe(&palette_input, |this, _, event: &InputEvent, cx| {
             if *event == InputEvent::Change {
+                this.palette_scroll.cancel();
+                this.palette_scroll.set_offset(Default::default());
                 cx.notify();
             }
         })
@@ -536,7 +538,6 @@ impl BrowserView {
         match event {
             ViewEvent::Frame { view_id, frame } => {
                 if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == view_id) {
-                    tab.frame_size = (frame.width, frame.height);
                     tab.frame = build_render_image(frame);
                     cx.notify();
                 }
@@ -712,804 +713,7 @@ impl BrowserView {
             }
         }
         window.focus(&self.viewport_focus, cx);
-    }
-
-    fn render_viewport(&self, tokens: &Tokens, cx: &mut Context<Self>) -> AnyElement {
-        let origin_cell = self.viewport_origin.clone();
-        let size_cell = self.viewport_size.clone();
-        let engine = self.engine.clone();
-        let active_id = self.active_tab_ref().map(|t| t.id);
-        let last_sent = self.last_sent_size;
-        let bg = self.active_tab_ref().map_or([15, 22, 28], |t| t.bg_rgb);
-        let bg_color = gpui::rgba(
-            (u32::from(bg[0]) << 24) | (u32::from(bg[1]) << 16) | (u32::from(bg[2]) << 8) | 0xff,
-        );
-        let cursor_style = match self
-            .active_tab_ref()
-            .map_or(CursorKind::Arrow, |t| t.cursor)
-        {
-            CursorKind::Arrow => CursorStyle::Arrow,
-            CursorKind::IBeam => CursorStyle::IBeam,
-            CursorKind::Hand => CursorStyle::PointingHand,
-            CursorKind::Crosshair => CursorStyle::Crosshair,
-            CursorKind::Wait => CursorStyle::Arrow,
-            CursorKind::OpenHand => CursorStyle::OpenHand,
-            CursorKind::ResizeHorizontal => CursorStyle::ResizeLeftRight,
-            CursorKind::ResizeVertical => CursorStyle::ResizeUpDown,
-        };
-
-        let frame_content =
-            if let Some(failed) = self.active_tab_ref().and_then(|t| t.crashed_url.clone()) {
-                let (frost_bg, ink, muted) = materials::frost_palette(tokens);
-                div()
-                    .size_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(
-                        div()
-                            .p(px(24.))
-                            .rounded(px(tokens.radii.container))
-                            .bg(frost_bg)
-                            .flex()
-                            .flex_col()
-                            .gap(px(12.))
-                            .items_center()
-                            .child(icons::sized_icon(IconName::CircleAlert, 24., ink))
-                            .child(div().text_sm().text_color(ink).child("Tab crashed"))
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(muted)
-                                    .child(truncate_label(&failed, 64)),
-                            )
-                            .child(button::button(
-                                "rweb-crash-reload",
-                                "Reload crashed tab",
-                                div().text_xs().text_color(ink).child("Reload page"),
-                                None,
-                                true,
-                                tokens,
-                                cx.listener(|this, _, _, cx| {
-                                    let engine = this.engine.clone();
-                                    if let Some(tab) = this.active_tab_mut() {
-                                        tab.crashed_url = None;
-                                        let _ = engine.send(ViewCommand::Reload {
-                                            view_id: tab.id,
-                                            bypass_cache: false,
-                                        });
-                                    }
-                                    cx.notify();
-                                }),
-                            )),
-                    )
-                    .into_any_element()
-            } else {
-                let primary = self
-                    .active_tab_ref()
-                    .and_then(|t| t.frame.clone())
-                    .map(|frame| {
-                        img(frame)
-                            .size_full()
-                            .object_fit(gpui::ObjectFit::Contain)
-                            .into_any_element()
-                    })
-                    .unwrap_or_else(|| {
-                        let (_, _, muted) = materials::frost_palette(tokens);
-                        div()
-                            .size_full()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .text_sm()
-                            .text_color(muted)
-                            .child("Starting Ladybird LibWeb...")
-                            .into_any_element()
-                    });
-
-                if let Some(split_idx) = self.split_tab
-                    && let Some(secondary_tab) = self.tabs.get(split_idx)
-                {
-                    let secondary = secondary_tab
-                        .frame
-                        .clone()
-                        .map(|frame| {
-                            img(frame)
-                                .size_full()
-                                .object_fit(gpui::ObjectFit::Contain)
-                                .into_any_element()
-                        })
-                        .unwrap_or_else(|| {
-                            let (_, _, muted) = materials::frost_palette(tokens);
-                            div()
-                                .size_full()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .text_xs()
-                                .text_color(muted)
-                                .child("Loading split tab...")
-                                .into_any_element()
-                        });
-                    div()
-                        .size_full()
-                        .flex()
-                        .gap(px(6.))
-                        .child(div().flex_1().h_full().overflow_hidden().child(primary))
-                        .child(
-                            div()
-                                .flex_1()
-                                .h_full()
-                                .overflow_hidden()
-                                .rounded(px(tokens.radii.container))
-                                .child(secondary),
-                        )
-                        .into_any_element()
-                } else {
-                    primary
-                }
-            };
-
-        let mut container = div()
-            .id("rweb-viewport")
-            .relative()
-            .flex_1()
-            .overflow_hidden()
-            .bg(bg_color)
-            .cursor(cursor_style)
-            .track_focus(&self.viewport_focus)
-            .on_mouse_down(MouseButton::Left, cx.listener(Self::forward_mouse_down))
-            .on_mouse_down(MouseButton::Right, cx.listener(Self::forward_mouse_down))
-            .on_mouse_down(MouseButton::Middle, cx.listener(Self::forward_mouse_down))
-            .on_mouse_up(MouseButton::Left, cx.listener(Self::forward_mouse_up))
-            .on_mouse_up(MouseButton::Right, cx.listener(Self::forward_mouse_up))
-            .on_mouse_up(MouseButton::Middle, cx.listener(Self::forward_mouse_up))
-            .on_mouse_move(cx.listener(Self::forward_mouse_move))
-            .on_scroll(cx.listener(Self::forward_wheel))
-            .child(
-                canvas(
-                    |_, _, _| (),
-                    move |bounds, _, window, _| {
-                        let dpr = window.scale_factor();
-                        let ox = f32::from(bounds.origin.x);
-                        let oy = f32::from(bounds.origin.y);
-                        origin_cell.set((ox, oy));
-                        let w = (f32::from(bounds.size.width) * dpr).round().max(1.0) as u32;
-                        let h = (f32::from(bounds.size.height) * dpr).round().max(1.0) as u32;
-                        size_cell.set((w, h));
-                        if let Some(view_id) = active_id
-                            && (w, h) != last_sent
-                        {
-                            let _ = engine.send(ViewCommand::Resize {
-                                view_id,
-                                width: w,
-                                height: h,
-                                dpr: f64::from(dpr),
-                            });
-                        }
-                    },
-                )
-                .absolute()
-                .inset_0(),
-            )
-            .child(frame_content);
-
-        if let Some(link) = self.active_tab_ref().and_then(|t| t.hover_link.clone()) {
-            let short = truncate_label(&link, 72);
-            container = container.child(div().absolute().left(px(12.)).bottom(px(12.)).child(
-                widget::pill("rweb-status-pill", link, IconName::Info, short, tokens),
-            ));
-        }
-
-        if self.site_info_open
-            && let Some(tab) = self.active_tab_ref()
-        {
-            let (frost_bg, ink, muted) = materials::frost_palette(tokens);
-            let url = tab.url.clone();
-            let secure_text = if tab.is_secure() {
-                "Secure connection"
-            } else {
-                "Not HTTPS"
-            };
-            container = container.child(
-                div()
-                    .id("rweb-site-info")
-                    .absolute()
-                    .left(px(12.))
-                    .top(px(12.))
-                    .w(px(280.))
-                    .p(px(12.))
-                    .flex()
-                    .flex_col()
-                    .gap(px(8.))
-                    .rounded(px(tokens.radii.container))
-                    .bg(frost_bg)
-                    .child(div().text_xs().text_color(ink).child(secure_text))
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(muted)
-                            .child(truncate_label(&url, 48)),
-                    )
-                    .child(button::button(
-                        "rweb-site-zoom-reset",
-                        "Reset site zoom",
-                        div().text_xs().text_color(ink).child("Reset zoom (100%)"),
-                        None,
-                        true,
-                        tokens,
-                        cx.listener(|this, _, _, cx| {
-                            this.set_active_zoom(1.0, cx);
-                            this.site_info_open = false;
-                        }),
-                    )),
-            );
-        }
-
-        if let Some((mx, my)) = self.context_menu_pos {
-            container = container.child(self.render_context_menu(mx, my, tokens, cx));
-        }
-
-        if self.find_open {
-            let (frost_bg, ink, muted) = materials::frost_palette(tokens);
-            container = container.child(
-                div()
-                    .id("rweb-find-bar")
-                    .absolute()
-                    .right(px(12.))
-                    .top(px(12.))
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .p(px(6.))
-                    .rounded(px(tokens.radii.container))
-                    .bg(frost_bg)
-                    .child(
-                        controls::field("rweb-find-input".into(), true, tokens)
-                            .w(px(200.))
-                            .h(px(30.))
-                            .px(px(10.))
-                            .flex()
-                            .items_center()
-                            .child(Input::new(&self.find_input)),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(muted)
-                            .child(self.find_status.clone()),
-                    )
-                    .child(button::icon_button(
-                        "rweb-find-prev",
-                        "Previous match",
-                        div().text_xs().text_color(ink).child("▲"),
-                        None,
-                        true,
-                        tokens,
-                        cx.listener(|this, _, _, _| {
-                            if let Some(tab) = this.active_tab_ref() {
-                                let _ = this.engine.send(ViewCommand::FindPrev { view_id: tab.id });
-                            }
-                        }),
-                    ))
-                    .child(button::icon_button(
-                        "rweb-find-next",
-                        "Next match",
-                        div().text_xs().text_color(ink).child("▼"),
-                        None,
-                        true,
-                        tokens,
-                        cx.listener(|this, _, _, _| {
-                            if let Some(tab) = this.active_tab_ref() {
-                                let _ = this.engine.send(ViewCommand::FindNext { view_id: tab.id });
-                            }
-                        }),
-                    ))
-                    .child(button::icon_button(
-                        "rweb-find-close",
-                        "Close find bar",
-                        icons::sized_icon(IconName::X, 12., ink),
-                        None,
-                        true,
-                        tokens,
-                        cx.listener(|this, _, window, cx| {
-                            this.find_open = false;
-                            this.find_status.clear();
-                            if let Some(tab) = this.active_tab_ref() {
-                                let _ = this.engine.send(ViewCommand::FindEnd { view_id: tab.id });
-                            }
-                            window.focus(&this.viewport_focus, cx);
-                            cx.notify();
-                        }),
-                    )),
-            );
-        }
-
-        if self.drawer_open {
-            container = container.child(self.render_drawer(tokens, cx));
-        }
-
-        if self.palette_open {
-            container = container.child(self.render_palette(tokens, cx));
-        }
-
-        if let Some(banner) = &self.toast {
-            let data = banner.data.clone();
-            let weak = cx.weak_entity();
-            container = container.child(div().absolute().right(px(14.)).bottom(px(14.)).child(
-                toast_card(
-                    &data,
-                    tokens,
-                    cx,
-                    |_, _| {},
-                    |_, _, _| {},
-                    move |_, cx| {
-                        let _ = weak.update(cx, |this, cx| {
-                            this.toast = None;
-                            cx.notify();
-                        });
-                    },
-                ),
-            ));
-        }
-
-        container.into_any_element()
-    }
-
-    fn render_context_menu(
-        &self,
-        mx: f32,
-        my: f32,
-        tokens: &Tokens,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let (frost_bg, ink, _) = materials::frost_palette(tokens);
-        let hovered_link = self.active_tab_ref().and_then(|t| t.hover_link.clone());
-        let current_url = self
-            .active_tab_ref()
-            .map(|t| t.url.clone())
-            .unwrap_or_default();
-
-        let mut menu = div()
-            .id("rweb-context-menu")
-            .absolute()
-            .left(px(mx))
-            .top(px(my))
-            .w(px(210.))
-            .p(px(8.))
-            .flex()
-            .flex_col()
-            .gap(px(4.))
-            .rounded(px(tokens.radii.container))
-            .bg(frost_bg);
-
-        if let Some(link) = hovered_link {
-            let link_copy = link.clone();
-            menu = menu.child(button::button(
-                "rweb-ctx-open-tab",
-                "Open link in new tab",
-                div()
-                    .text_xs()
-                    .text_color(ink)
-                    .child("Open link in new tab"),
-                None,
-                true,
-                tokens,
-                cx.listener(move |this, _, window, cx| {
-                    this.context_menu_pos = None;
-                    this.create_tab_internal(link_copy.clone(), false, false, window, cx);
-                }),
-            ));
-        }
-
-        menu.child(button::button(
-            "rweb-ctx-reload",
-            "Reload",
-            div().text_xs().text_color(ink).child("Reload"),
-            None,
-            true,
-            tokens,
-            cx.listener(|this, _, _, cx| {
-                this.context_menu_pos = None;
-                if let Some(tab) = this.active_tab_ref() {
-                    let _ = this.engine.send(ViewCommand::Reload {
-                        view_id: tab.id,
-                        bypass_cache: false,
-                    });
-                }
-                cx.notify();
-            }),
-        ))
-        .child(button::button(
-            "rweb-ctx-copy-url",
-            "Copy page URL",
-            div().text_xs().text_color(ink).child("Copy page URL"),
-            None,
-            true,
-            tokens,
-            cx.listener(move |this, _, _, cx| {
-                this.context_menu_pos = None;
-                cx.write_to_clipboard(ClipboardItem::new_string(current_url.clone()));
-                this.show_toast("Copied", "Page URL copied to clipboard", cx);
-            }),
-        ))
-        .child(button::button(
-            "rweb-ctx-split",
-            "Toggle split view",
-            div().text_xs().text_color(ink).child("Toggle split view"),
-            None,
-            true,
-            tokens,
-            cx.listener(|this, _, _, cx| {
-                this.context_menu_pos = None;
-                this.toggle_split_view(cx);
-            }),
-        ))
-        .into_any_element()
-    }
-
-    fn render_palette(&self, tokens: &Tokens, cx: &mut Context<Self>) -> AnyElement {
-        let (frost_bg, ink, muted) = materials::frost_palette(tokens);
-        let accent = materials::to_rgba(tokens.accent);
-        let query = self.palette_input.read(cx).value().to_string();
-        let tab_entries: Vec<(String, String, bool)> = self
-            .tabs
-            .iter()
-            .map(|t| (t.display_title(), t.url.clone(), t.is_private))
-            .collect();
-        let items = palette::build_palette_items(&query, &tab_entries, &self.data);
-
-        let mut list = div().flex().flex_col().gap(px(4.)).overflow_hidden();
-        for (i, item) in items.into_iter().enumerate() {
-            let action = item.action.clone();
-            let row = div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap(px(8.))
-                .w_full()
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(ink)
-                        .child(truncate_label(&item.title, 40)),
-                )
-                .child(div().text_xs().text_color(accent).child(item.badge));
-            list = list.child(button::button(
-                SharedString::from(format!("rweb-palette-item-{i}")),
-                SharedString::from(item.title),
-                row,
-                None,
-                true,
-                tokens,
-                cx.listener(move |this, _, window, cx| {
-                    this.execute_palette_action(action.clone(), window, cx);
-                }),
-            ));
-        }
-
-        div()
-            .id("rweb-palette")
-            .absolute()
-            .left(px(120.))
-            .right(px(120.))
-            .top(px(28.))
-            .p(px(14.))
-            .flex()
-            .flex_col()
-            .gap(px(10.))
-            .rounded(px(tokens.radii.container))
-            .bg(frost_bg)
-            .child(
-                controls::field("rweb-palette-input".into(), true, tokens)
-                    .h(px(36.))
-                    .px(px(12.))
-                    .flex()
-                    .items_center()
-                    .child(Input::new(&self.palette_input)),
-            )
-            .child(list)
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(muted)
-                    .child("Enter: select first  |  Esc: close"),
-            )
-            .into_any_element()
-    }
-
-    fn render_drawer(&self, tokens: &Tokens, cx: &mut Context<Self>) -> AnyElement {
-        let (frost_bg, ink, muted) = materials::frost_palette(tokens);
-        let zoom_pct = self
-            .active_tab_ref()
-            .map_or(100, |t| (t.zoom * 100.0).round() as i32);
-        let filter = self
-            .library_filter
-            .read(cx)
-            .value()
-            .to_string()
-            .to_ascii_lowercase();
-
-        let header = div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap(px(8.))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .child(button::button(
-                        "rweb-drawer-bookmarks",
-                        "Bookmarks",
-                        div().text_xs().text_color(ink).child("Bookmarks"),
-                        Some(self.drawer_tab == DrawerTab::Bookmarks),
-                        true,
-                        tokens,
-                        cx.listener(|this, _, _, cx| {
-                            this.drawer_tab = DrawerTab::Bookmarks;
-                            cx.notify();
-                        }),
-                    ))
-                    .child(button::button(
-                        "rweb-drawer-history",
-                        "History",
-                        div().text_xs().text_color(ink).child("History"),
-                        Some(self.drawer_tab == DrawerTab::History),
-                        true,
-                        tokens,
-                        cx.listener(|this, _, _, cx| {
-                            this.drawer_tab = DrawerTab::History;
-                            cx.notify();
-                        }),
-                    )),
-            )
-            .child(button::icon_button(
-                "rweb-drawer-close",
-                "Close drawer",
-                icons::sized_icon(IconName::X, 13., ink),
-                None,
-                true,
-                tokens,
-                cx.listener(|this, _, _, cx| {
-                    this.drawer_open = false;
-                    cx.notify();
-                }),
-            ));
-
-        let zoom_well = level::Well::new("rweb-zoom-well")
-            .aria_label("Zoom level")
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(6.))
-                    .child(div().text_xs().text_color(muted).child("Zoom"))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(4.))
-                            .child(button::icon_button(
-                                "rweb-zoom-out",
-                                "Zoom out",
-                                div().text_xs().text_color(ink).child("-"),
-                                None,
-                                true,
-                                tokens,
-                                cx.listener(|this, _, _, cx| {
-                                    let next = this.active_tab_ref().map_or(0.9, |t| t.zoom - 0.1);
-                                    this.set_active_zoom(next, cx);
-                                }),
-                            ))
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(ink)
-                                    .child(format!("{zoom_pct}%")),
-                            )
-                            .child(button::icon_button(
-                                "rweb-zoom-in",
-                                "Zoom in",
-                                div().text_xs().text_color(ink).child("+"),
-                                None,
-                                true,
-                                tokens,
-                                cx.listener(|this, _, _, cx| {
-                                    let next = this.active_tab_ref().map_or(1.1, |t| t.zoom + 0.1);
-                                    this.set_active_zoom(next, cx);
-                                }),
-                            )),
-                    ),
-            )
-            .build(tokens);
-
-        let toggles_row = div()
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .child(button::button(
-                "rweb-toggle-bm-bar",
-                "Toggle bookmarks bar",
-                div().text_xs().text_color(ink).child("Bookmarks bar"),
-                Some(self.data.show_bookmarks_bar),
-                true,
-                tokens,
-                cx.listener(|this, _, _, cx| {
-                    this.data.show_bookmarks_bar = !this.data.show_bookmarks_bar;
-                    this.persist_data();
-                    cx.notify();
-                }),
-            ))
-            .child(button::button(
-                "rweb-new-private-btn",
-                "New private tab",
-                div().text_xs().text_color(ink).child("Private tab"),
-                None,
-                true,
-                tokens,
-                cx.listener(|this, _, window, cx| {
-                    this.drawer_open = false;
-                    this.create_tab_internal(NEWTAB_URL.to_owned(), true, true, window, cx);
-                }),
-            ));
-
-        let filter_box = controls::field("rweb-library-filter".into(), false, tokens)
-            .h(px(30.))
-            .px(px(10.))
-            .flex()
-            .items_center()
-            .child(Input::new(&self.library_filter));
-
-        let mut list = div().flex().flex_col().gap(px(4.)).overflow_hidden();
-        match self.drawer_tab {
-            DrawerTab::Bookmarks => {
-                let matches: Vec<_> = self
-                    .data
-                    .bookmarks
-                    .iter()
-                    .filter(|b| {
-                        filter.is_empty()
-                            || b.title.to_ascii_lowercase().contains(&filter)
-                            || b.url.to_ascii_lowercase().contains(&filter)
-                    })
-                    .take(20)
-                    .cloned()
-                    .collect();
-                if matches.is_empty() {
-                    list = list.child(div().text_xs().text_color(muted).child("No bookmarks."));
-                } else {
-                    for (i, item) in matches.into_iter().enumerate() {
-                        let url_nav = item.url.clone();
-                        let url_del = item.url.clone();
-                        let label = truncate_label(&item.title, 26);
-                        list = list.child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .justify_between()
-                                .gap(px(4.))
-                                .child(button::button(
-                                    SharedString::from(format!("rweb-bm-{i}")),
-                                    SharedString::from(item.url),
-                                    div().text_xs().text_color(ink).child(label),
-                                    None,
-                                    true,
-                                    tokens,
-                                    cx.listener(move |this, _, window, cx| {
-                                        this.drawer_open = false;
-                                        this.navigate_active(&url_nav, window, cx);
-                                    }),
-                                ))
-                                .child(button::icon_button(
-                                    SharedString::from(format!("rweb-bm-del-{i}")),
-                                    "Remove bookmark",
-                                    icons::sized_icon(IconName::X, 11., muted),
-                                    None,
-                                    true,
-                                    tokens,
-                                    cx.listener(move |this, _, _, cx| {
-                                        this.data.remove_bookmark(&url_del);
-                                        this.persist_data();
-                                        cx.notify();
-                                    }),
-                                )),
-                        );
-                    }
-                }
-            }
-            DrawerTab::History => {
-                let matches: Vec<_> = self
-                    .data
-                    .history
-                    .iter()
-                    .filter(|h| {
-                        filter.is_empty()
-                            || h.title.to_ascii_lowercase().contains(&filter)
-                            || h.url.to_ascii_lowercase().contains(&filter)
-                    })
-                    .take(25)
-                    .cloned()
-                    .collect();
-                if matches.is_empty() {
-                    list = list.child(div().text_xs().text_color(muted).child("No history."));
-                } else {
-                    list = list.child(button::button(
-                        "rweb-clear-history",
-                        "Clear history",
-                        div().text_xs().text_color(muted).child("Clear all history"),
-                        None,
-                        true,
-                        tokens,
-                        cx.listener(|this, _, _, cx| {
-                            this.data.clear_history();
-                            this.persist_data();
-                            cx.notify();
-                        }),
-                    ));
-                    for (i, item) in matches.into_iter().enumerate() {
-                        let url_nav = item.url.clone();
-                        let url_del = item.url.clone();
-                        let ts = item.visited_at;
-                        let label = truncate_label(&item.title, 26);
-                        list = list.child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .justify_between()
-                                .gap(px(4.))
-                                .child(button::button(
-                                    SharedString::from(format!("rweb-hist-{i}")),
-                                    SharedString::from(item.url),
-                                    div().text_xs().text_color(ink).child(label),
-                                    None,
-                                    true,
-                                    tokens,
-                                    cx.listener(move |this, _, window, cx| {
-                                        this.drawer_open = false;
-                                        this.navigate_active(&url_nav, window, cx);
-                                    }),
-                                ))
-                                .child(button::icon_button(
-                                    SharedString::from(format!("rweb-hist-del-{i}")),
-                                    "Delete history entry",
-                                    icons::sized_icon(IconName::X, 11., muted),
-                                    None,
-                                    true,
-                                    tokens,
-                                    cx.listener(move |this, _, _, cx| {
-                                        this.data.remove_history_entry(&url_del, ts);
-                                        this.persist_data();
-                                        cx.notify();
-                                    }),
-                                )),
-                        );
-                    }
-                }
-            }
-        }
-
-        div()
-            .id("rweb-drawer")
-            .absolute()
-            .right(px(12.))
-            .top(px(12.))
-            .bottom(px(12.))
-            .w(px(320.))
-            .p(px(12.))
-            .flex()
-            .flex_col()
-            .gap(px(10.))
-            .rounded(px(tokens.radii.container))
-            .bg(frost_bg)
-            .child(header)
-            .child(zoom_well)
-            .child(toggles_row)
-            .child(filter_box)
-            .child(list)
-            .into_any_element()
+        cx.notify();
     }
 }
 
@@ -1542,7 +746,7 @@ impl Render for BrowserView {
             .on_key_down(cx.listener(Self::handle_global_keydown))
             .on_key_up(cx.listener(Self::handle_global_keyup))
             .child(self.render_chrome(&tokens, window, cx))
-            .child(self.render_viewport(&tokens, cx))
+            .child(self.render_viewport(&tokens, window, cx))
     }
 }
 
