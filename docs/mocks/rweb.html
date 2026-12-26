@@ -2,114 +2,437 @@
 <!--
   rweb HTML reference mock
   Target Meniscus revision: d42d01e632f34ecb096385571f8589d39bf1b71f
-  Kit: ../../../meniscus/docs/mocks/kit/
-  Viewport: 1280x800 @ 1x (also verify 720x640 narrow and 1920x1080 wide)
-  States: default, blur-supported, body.solid (opaque fallback), body.contrast, body.reduced-motion
-  Fixtures: 2 tabs (rweb://newtab active, example.com background), hover-link status pill, find bar closed/open
+  Viewports: 720x640, 1280x820, 1920x1080 at 1x. Interface font: system-ui.
+  Fixture: one loaded New Tab with empty bookmarks and history. The offline
+  web frame uses the native start page in src/startpage.rs.
+  Query flags: solid, contrast, reduced-motion, switcher, drawer, drawer=history,
+  find, hover, toast, loading, tabs=2. Combine flags with &.
 -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>rweb — Meniscus HTML Reference Mock</title>
   <link rel="stylesheet" href="../../../meniscus/docs/mocks/kit/tokens.css">
   <link rel="stylesheet" href="../../../meniscus/docs/mocks/kit/states.css">
   <link rel="stylesheet" href="../../../meniscus/docs/mocks/kit/components.css">
   <style>
-    html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    html, body { margin: 0; height: 100%; }
     body {
-      background: url("../../../meniscus/docs/mocks/kit/galaxy.png") center/cover no-repeat #1a2126;
-      display: flex; flex-direction: column; padding: 12px; gap: 10px; box-sizing: border-box;
+      background: #1a2126 url("../../../meniscus/docs/mocks/kit/galaxy.png") center/cover no-repeat;
+      color: var(--mn-ink);
+      font: 12px system-ui, sans-serif;
     }
-    .rweb-shell {
-      display: flex; flex-direction: column; flex: 1; gap: 8px;
-      border-radius: 18px; overflow: hidden;
+    button { cursor: pointer; }
+    .icon {
+      display: inline-block;
+      width: 14px;
+      height: 14px;
+      flex: none;
+      background: currentColor;
+      mask: var(--glyph) center/contain no-repeat;
     }
-    .rweb-chrome {
-      display: flex; flex-direction: column; gap: 8px; padding: 10px 12px;
-      border-radius: 16px;
-      background: var(--mn-frost, rgba(235, 241, 244, 0.72));
+    #rweb-shell { display: flex; flex-direction: column; height: 100%; }
+    #rweb-chrome {
+      position: relative;
+      padding: 8px 10px;
+      gap: 6px;
+      border-width: 0 0 1px;
+      border-radius: 0;
+      box-shadow: none;
+      background: color-mix(in srgb, var(--mn-glass-tint) var(--mn-glass-opacity), transparent);
+    }
+    .frost {
+      background: color-mix(in srgb, var(--mn-frost-tint) var(--mn-frost-popover-opacity), transparent);
       backdrop-filter: blur(22px);
     }
-    .rweb-tab-strip {
-      display: flex; align-items: center; gap: 6px; overflow-x: auto;
+    body.solid .frost, body.solid .mn-toast { background: var(--mn-fallback-frost); backdrop-filter: none; }
+    body.solid #rweb-chrome { background: var(--mn-fallback-glass); }
+    body.solid .mn-well { background: var(--mn-fallback-utility); }
+    #rweb-tab-strip, #rweb-toolbar { display: flex; align-items: center; gap: 4px; min-width: 0; }
+    #rweb-tab-strip { justify-content: space-between; }
+    .mn-tab-group { overflow-x: auto; scrollbar-width: none; }
+    .mn-tab-group > .mn-tab { flex: 0 0 116px; }
+    .mn-tab-pane { flex: 1; }
+    .tab-label { overflow: hidden; text-overflow: ellipsis; }
+    .mn-pebble.circle { flex: none; }
+    #rweb-omnibox { flex: 1; min-width: 0; height: 34px; gap: 6px; }
+    #rweb-omnibox button { display: grid; place-items: center; }
+    [data-close-tab], [data-close-tab] > .face { width: 22px; height: 22px; min-height: 0; }
+    #rweb-viewport { position: relative; flex: 1; min-height: 0; overflow: hidden; background: #0f161c; }
+    #rweb-viewport iframe { display: block; width: 100%; height: 100%; border: 0; }
+    #rweb-progress {
+      height: 12px;
+      overflow: hidden;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--mn-ink) 12%, transparent);
+      box-shadow: inset 0 1px 3px rgb(20 38 52 / 16%);
     }
-    .rweb-toolbar {
-      display: flex; align-items: center; gap: 8px;
+    #rweb-progress::before {
+      content: "";
+      display: block;
+      width: 55%;
+      height: 100%;
+      border-radius: inherit;
+      background: var(--mn-accent);
+      animation: loading-sweep 3.2s ease-in-out infinite alternate;
     }
-    .rweb-omnibox {
-      flex: 1; display: flex; align-items: center; gap: 8px; min-height: 36px;
-      padding: 0 12px;
-    }
-    .rweb-omnibox input {
-      flex: 1; border: 0; outline: 0; background: transparent;
-      color: var(--mn-ink, #171c20); font-size: 13px;
-    }
-    .rweb-viewport-wrap {
-      position: relative; flex: 1; border-radius: 14px; overflow: hidden;
-      background: #0e1419; color: #e8eef2; display: flex; align-items: center; justify-content: center;
-    }
-    .rweb-status-pill {
-      position: absolute; left: 12px; bottom: 12px; max-width: 60%;
-    }
-    .rweb-find-bar {
-      position: absolute; right: 12px; top: 12px; display: flex; align-items: center; gap: 6px;
-      padding: 6px 10px; border-radius: 14px;
-      background: var(--mn-frost, rgba(235, 241, 244, 0.82));
-      backdrop-filter: blur(18px);
-    }
-    .rweb-progress {
-      height: 2px; border-radius: 1px; background: var(--mn-accent, #3584e4); width: 42%;
-    }
+    @keyframes loading-sweep { from { width: 18%; } to { width: 78%; } }
+    body.reduced-motion #rweb-progress::before,
+    body.contrast #rweb-progress::before { animation: none; }
+    body.solid #rweb-progress { box-shadow: none; }
+    .overlay { position: absolute; z-index: 1; }
+    #rweb-find-bar { right: 12px; top: 12px; flex-direction: row; align-items: center; gap: 6px; padding: 6px; }
+    #rweb-find-bar .mn-sea-field { width: 200px; min-height: 30px; }
+    #rweb-status-pill { position: absolute; left: 12px; bottom: 12px; max-width: 60%; }
+    #rweb-palette { left: 50%; translate: -50% 0; top: 28px; width: min(640px, calc(100% - 48px)); padding: 14px; gap: 10px; }
+    #rweb-palette .mn-sea-field { min-height: 36px; padding-inline: 12px; color: var(--mn-ink); }
+    .palette-list { display: flex; flex-direction: column; gap: 4px; max-height: 50vh; overflow: auto; }
+    .palette-list .mn-row { justify-content: space-between; text-align: left; }
+    .palette-list .mn-row:hover { color: var(--mn-ink); }
+    .palette-list .badge { font-size: 11px; }
+    #rweb-drawer { width: min(320px, calc(100% - 24px)); inset: 12px 12px 12px auto; padding: 12px; gap: 10px; }
+    .drawer-line, .mn-well-line { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    #rweb-drawer .mn-sea-field { min-height: 30px; }
+    #rweb-library-empty { margin: 0; color: var(--mn-ink-2); }
+    #rweb-zoom-value { font-variant-numeric: tabular-nums; }
+    #rweb-zoom-slider { width: 100%; height: 21px; margin: 0; accent-color: var(--mn-accent); }
+    #rweb-toast { right: 14px; bottom: 14px; width: min(352px, calc(100% - 28px)); }
+    .toast-text { flex: 1; }
   </style>
 </head>
 <body>
-  <div class="rweb-shell" id="rweb-shell">
-    <header class="rweb-chrome mn-card" id="rweb-chrome">
-      <nav class="rweb-tab-strip" id="rweb-tab-strip" aria-label="Tabs">
-        <button class="mn-pebble" id="rweb-tab-0" aria-selected="true" type="button">
-          <span class="face">New Tab</span>
-        </button>
-        <button class="mn-pebble optical" id="rweb-tab-1" aria-selected="false" type="button">
-          <span class="face">Example Domain</span>
-        </button>
-        <button class="mn-pebble optical" id="rweb-new-tab" aria-label="New tab" type="button">
-          <span class="face">+</span>
-        </button>
+  <div id="rweb-shell">
+    <header class="frost mn-card" id="rweb-chrome">
+      <nav id="rweb-tab-strip" aria-label="Tabs">
+        <div class="mn-tab-group" role="tablist" aria-label="Open tabs">
+          <div class="mn-tab" id="grouped-tab-rweb-tab-1" aria-selected="true" role="presentation">
+            <button class="mn-tab-pane" id="grouped-pane-rweb-tab-1" type="button" role="tab" aria-selected="true" aria-controls="rweb-viewport" data-tab="0">
+              <span class="icon" aria-hidden="true" style="--glyph: url(../../../meniscus/ui/assets/icons/layout-dashboard.svg)"></span><span class="tab-label" id="rweb-tab-0">New Tab — rweb</span>
+            </button>
+            <button class="mn-pebble optical circle" id="grouped-pane-rweb-tab-1-close" type="button" aria-label="Close New Tab — rweb" data-close-tab="0" hidden><span class="face"><span class="icon" aria-hidden="true" style="--glyph: url(../../../meniscus/ui/assets/icons/x.svg)"></span></span></button>
+          </div>
+          <div class="mn-tab" id="grouped-tab-rweb-tab-2" aria-selected="false" role="presentation" hidden>
+            <button class="mn-tab-pane" id="grouped-pane-rweb-tab-2" type="button" role="tab" aria-selected="false" aria-controls="rweb-viewport" data-tab="1">
+              <span class="icon" aria-hidden="true" style="--glyph: url(../../../meniscus/ui/assets/icons/layout-dashboard.svg)"></span><span class="tab-label" id="rweb-tab-1">Example Domain</span>
+            </button>
+            <button class="mn-pebble optical circle" id="grouped-pane-rweb-tab-2-close" type="button" aria-label="Close Example Domain" data-close-tab="1" hidden><span class="face"><span class="icon" aria-hidden="true" style="--glyph: url(../../../meniscus/ui/assets/icons/x.svg)"></span></span></button>
+          </div>
+        </div>
+        <button class="mn-pebble optical circle" id="rweb-new-tab" type="button" aria-label="New tab"><span class="face">+</span></button>
       </nav>
-      <div class="rweb-toolbar" id="rweb-toolbar">
-        <button class="mn-pebble optical" id="rweb-nav-back" aria-label="Back" type="button"><span class="face">&lt;</span></button>
-        <button class="mn-pebble optical" id="rweb-nav-forward" aria-label="Forward" type="button"><span class="face">&gt;</span></button>
-        <button class="mn-pebble optical" id="rweb-nav-reload" aria-label="Reload" type="button"><span class="face">R</span></button>
-        <button class="mn-pebble optical" id="rweb-nav-home" aria-label="Home" type="button"><span class="face">H</span></button>
-        <label class="mn-sea-field rweb-omnibox" id="rweb-omnibox">
-          <span aria-hidden="true">lock</span>
-          <input type="text" value="rweb://newtab" aria-label="Address bar">
-        </label>
-        <button class="mn-pebble optical" id="rweb-bookmark-btn" aria-label="Bookmark" aria-pressed="false" type="button"><span class="face">*</span></button>
-        <button class="mn-pebble optical" id="rweb-find-toggle" aria-label="Find in page" aria-pressed="false" type="button"><span class="face">?</span></button>
-        <button class="mn-pebble optical" id="rweb-drawer-btn" aria-label="History and bookmarks" aria-pressed="false" type="button"><span class="face">=</span></button>
+      <div id="rweb-toolbar">
+        <button class="mn-pebble optical circle" id="rweb-nav-back" type="button" aria-label="Back" disabled><span class="face"><span class="icon" aria-hidden="true" style="--glyph: url(../../../meniscus/ui/assets/icons/arrow-left.svg)"></span></span></button>
+        <button class="mn-pebble optical circle" id="rweb-nav-forward" type="button" aria-label="Forward" disabled><span class="face"><span class="icon" aria-hidden="true" style="--glyph: url(../../../meniscus/ui/assets/icons/chevron-right.svg)"></span></span></button>
+        <button class="mn-pebble optical circle" id="rweb-nav-reload" type="button" aria-label="Reload"><span class="face">↻</span></button>
+        <button class="mn-pebble optical circle" id="rweb-nav-home" type="button" aria-label="Home"><span class="face"><span class="icon" aria-hidden="true" style="--glyph: url(../../../meniscus/ui/assets/icons/layout-dashboard.svg)"></span></span></button>
+        <div class="mn-sea-field" id="rweb-omnibox">
+          <button class="mn-pebble optical circle" id="rweb-site-info-btn" type="button" aria-label="Site information"><span class="face"><span class="icon" aria-hidden="true" style="--glyph: url(../../../meniscus/ui/assets/icons/info.svg)"></span></span></button>
+          <input type="text" value="about:srcdoc" placeholder="Search or enter address" aria-label="Address bar">
+          <button class="mn-pebble optical circle" id="rweb-bookmark-btn" type="button" aria-label="Bookmark" aria-pressed="false"><span class="face">☆</span></button>
+        </div>
+        <button class="mn-pebble optical circle" id="rweb-palette-btn" type="button" aria-label="Quick switcher" aria-pressed="false" aria-controls="rweb-palette"><span class="face"><span class="icon" aria-hidden="true" style="--glyph: url(../../../meniscus/ui/assets/icons/grid-2x2.svg)"></span></span></button>
+        <button class="mn-pebble optical circle" id="rweb-find-toggle" type="button" aria-label="Find in page" aria-pressed="false" aria-controls="rweb-find-bar"><span class="face"><span class="icon" aria-hidden="true" style="--glyph: url(../../../meniscus/ui/assets/icons/search.svg)"></span></span></button>
+        <button class="mn-pebble optical circle" id="rweb-drawer-btn" type="button" aria-label="History and bookmarks" aria-pressed="false" aria-controls="rweb-drawer"><span class="face"><span class="icon" aria-hidden="true" style="--glyph: url(../../../meniscus/ui/assets/icons/settings.svg)"></span></span></button>
       </div>
-      <div class="rweb-progress" id="rweb-progress" aria-hidden="true"></div>
+      <div id="rweb-progress" role="progressbar" aria-label="Loading page" hidden></div>
     </header>
-    <main class="rweb-viewport-wrap" id="rweb-viewport" aria-label="Web page viewport">
-      <span>Ladybird LibWeb Viewport (CPU SharedImageBuffer -> GPUI RenderImage)</span>
-      <div class="mn-widget rweb-status-pill" id="rweb-status-pill">
+    <main id="rweb-viewport" role="tabpanel" aria-label="Web page viewport">
+      <iframe title="New Tab" srcdoc="&lt;!doctype html>
+&lt;html lang=&quot;en&quot;>
+&lt;head>
+&lt;meta charset=&quot;utf-8&quot;>
+&lt;title>New Tab — rweb&lt;/title>
+&lt;style>
+  :root {
+    --accent: #3584e4;
+    --bg: #0f161c;
+    --card: rgba(255, 255, 255, 0.06);
+    --card-hover: rgba(255, 255, 255, 0.11);
+    --border: rgba(255, 255, 255, 0.10);
+    --ink: #ecf2f7;
+    --muted: #93a4b3;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    min-height: 100vh;
+    background: radial-gradient(circle at 20% 15%, rgba(53, 132, 228, 0.18), transparent 45%),
+                radial-gradient(circle at 80% 80%, rgba(16, 185, 129, 0.10), transparent 45%),
+                var(--bg);
+    color: var(--ink);
+    font-family: system-ui, -apple-system, sans-serif;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 32px;
+  }
+  .container {
+    width: 100%;
+    max-width: 720px;
+    text-align: center;
+  }
+  .badge {
+    display: inline-block;
+    font-size: 12px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--accent);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 999px;
+    padding: 5px 14px;
+    margin-bottom: 18px;
+    background: rgba(255, 255, 255, 0.04);
+  }
+  h1 {
+    margin: 0 0 8px 0;
+    font-size: 46px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+  }
+  .subtitle {
+    margin: 0 0 36px 0;
+    color: var(--muted);
+    font-size: 15px;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 12px;
+  }
+  a.tile {
+    display: block;
+    text-decoration: none;
+    color: var(--ink);
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 18px 16px;
+    transition: background 0.15s ease, transform 0.15s ease;
+  }
+  a.tile:hover {
+    background: var(--card-hover);
+    transform: translateY(-2px);
+  }
+  .tile-title {
+    font-size: 15px;
+    font-weight: 600;
+    margin-bottom: 4px;
+  }
+  .tile-url {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .footer {
+    margin-top: 32px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  kbd {
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 6px;
+    padding: 2px 6px;
+    font-family: ui-monospace, monospace;
+    font-size: 11px;
+  }
+&lt;/style>
+&lt;/head>
+&lt;body>
+  &lt;main class=&quot;container&quot;>
+    &lt;div class=&quot;badge&quot;>Ladybird &amp;middot; GPUI &amp;middot; Meniscus&lt;/div>
+    &lt;h1>rweb&lt;/h1>
+    &lt;p class=&quot;subtitle&quot;>Native Wayland browsing with LibWeb rendering and sea-glass chrome.&lt;/p>
+    &lt;div class=&quot;grid&quot;>
+      &lt;a class=&quot;tile&quot; href=&quot;https://ladybird.org&quot;>
+        &lt;div class=&quot;tile-title&quot;>Ladybird&lt;/div>
+        &lt;div class=&quot;tile-url&quot;>ladybird.org&lt;/div>
+      &lt;/a>
+      &lt;a class=&quot;tile&quot; href=&quot;https://github.com/retblast/meniscus&quot;>
+        &lt;div class=&quot;tile-title&quot;>Meniscus&lt;/div>
+        &lt;div class=&quot;tile-url&quot;>github.com/retblast&lt;/div>
+      &lt;/a>
+      &lt;a class=&quot;tile&quot; href=&quot;https://example.com&quot;>
+        &lt;div class=&quot;tile-title&quot;>Example&lt;/div>
+        &lt;div class=&quot;tile-url&quot;>example.com&lt;/div>
+      &lt;/a>
+      &lt;a class=&quot;tile&quot; href=&quot;https://en.wikipedia.org&quot;>
+        &lt;div class=&quot;tile-title&quot;>Wikipedia&lt;/div>
+        &lt;div class=&quot;tile-url&quot;>en.wikipedia.org&lt;/div>
+      &lt;/a>
+    &lt;/div>
+    &lt;p class=&quot;footer&quot;>
+      &lt;kbd>Ctrl+L&lt;/kbd> Address &amp;nbsp;&amp;middot;&amp;nbsp;
+      &lt;kbd>Ctrl+T&lt;/kbd> New tab &amp;nbsp;&amp;middot;&amp;nbsp;
+      &lt;kbd>Ctrl+W&lt;/kbd> Close tab &amp;nbsp;&amp;middot;&amp;nbsp;
+      &lt;kbd>Ctrl+F&lt;/kbd> Find &amp;nbsp;&amp;middot;&amp;nbsp;
+      &lt;kbd>Ctrl+H&lt;/kbd> Library
+    &lt;/p>
+  &lt;/main>
+&lt;/body>
+&lt;/html>
+"></iframe>
+      <div class="mn-widget" id="rweb-status-pill" role="status" hidden>
+        <span class="mn-pebble circle optical face"><span class="icon" aria-hidden="true" style="--glyph: url(../../../meniscus/ui/assets/icons/info.svg)"></span></span>
         <span class="mn-widget-meta">https://ladybird.org</span>
       </div>
-      <div class="rweb-find-bar" id="rweb-find-bar" hidden>
-        <input class="mn-sea-field" type="text" placeholder="Find in page" aria-label="Find in page">
-        <span class="mn-widget-meta" id="rweb-find-count">0/0</span>
-        <button class="mn-pebble optical" id="rweb-find-prev" aria-label="Previous match" type="button"><span class="face">^</span></button>
-        <button class="mn-pebble optical" id="rweb-find-next" aria-label="Next match" type="button"><span class="face">v</span></button>
-        <button class="mn-pebble optical" id="rweb-find-close" aria-label="Close find bar" type="button"><span class="face">x</span></button>
+      <section class="overlay frost mn-card " id="rweb-find-bar" aria-label="Find in page" hidden>
+        <label class="mn-sea-field" id="rweb-find-input"><input type="text" placeholder="Find in page" aria-label="Find in page"></label>
+        <span class="mn-widget-meta" id="rweb-find-count"></span>
+        <button class="mn-pebble optical circle" id="rweb-find-prev" type="button" aria-label="Previous match"><span class="face">▲</span></button>
+        <button class="mn-pebble optical circle" id="rweb-find-next" type="button" aria-label="Next match"><span class="face">▼</span></button>
+        <button class="mn-pebble optical circle" id="rweb-find-close" type="button" aria-label="Close find bar"><span class="face"><span class="icon" aria-hidden="true" style="--glyph: url(../../../meniscus/ui/assets/icons/x.svg)"></span></span></button>
+      </section>
+      <section class="overlay frost mn-card " id="rweb-drawer" aria-label="Library" hidden>
+        <div class="drawer-line">
+          <div class="mn-tabs" id="rweb-library-segmented" role="group" aria-label="Library sections">
+            <button class="mn-pebble optical" id="rweb-drawer-bookmarks" type="button" aria-pressed="true"><span class="face">Bookmarks</span></button>
+            <button class="mn-pebble optical" id="rweb-drawer-history" type="button" aria-pressed="false"><span class="face">History</span></button>
+          </div>
+          <button class="mn-pebble optical circle" id="rweb-drawer-close" type="button" aria-label="Close drawer"><span class="face"><span class="icon" aria-hidden="true" style="--glyph: url(../../../meniscus/ui/assets/icons/x.svg)"></span></span></button>
+        </div>
+        <div class="mn-well" id="rweb-zoom-well" role="group" aria-label="Zoom level">
+          <div class="mn-well-line">
+            <label for="rweb-zoom-slider">Zoom</label>
+            <output id="rweb-zoom-value" for="rweb-zoom-slider">100%</output>
+          </div>
+          <input id="rweb-zoom-slider" type="range" min="50" max="300" step="1" value="100" aria-valuetext="100%">
+        </div>
+        <div class="drawer-line">
+          <button class="mn-toggle" id="rweb-toggle-bm-bar" type="button" role="switch" aria-checked="false">Bookmarks bar</button>
+          <button class="mn-pebble optical" id="rweb-new-private-btn" type="button"><span class="face">Private tab</span></button>
+        </div>
+        <label class="mn-sea-field" id="rweb-library-filter"><input type="text" placeholder="Filter library..." aria-label="Filter library..."></label>
+        <p id="rweb-library-empty">No bookmarks.</p>
+      </section>
+      <section class="overlay frost mn-card" id="rweb-palette" aria-label="Quick switcher" hidden>
+        <label class="mn-sea-field" id="rweb-palette-input"><input type="text" placeholder="Jump to tab, bookmark, history, or command..." aria-label="Jump to tab, bookmark, history, or command..."></label>
+        <div class="palette-list">
+          <button class="mn-row" id="rweb-palette-item-0" type="button">New Tab — rweb<span class="badge">TAB</span></button>
+          <button class="mn-row" id="rweb-palette-item-1" type="button">New Tab<span class="badge">CMD</span></button>
+          <button class="mn-row" id="rweb-palette-item-2" type="button">New Private Tab<span class="badge">CMD</span></button>
+          <button class="mn-row" id="rweb-palette-item-3" type="button">Toggle Split View<span class="badge">CMD</span></button>
+          <button class="mn-row" id="rweb-palette-item-4" type="button">Toggle Bookmarks Bar<span class="badge">CMD</span></button>
+          <button class="mn-row" id="rweb-palette-item-5" type="button">Clear History<span class="badge">CMD</span></button>
+        </div>
+        <span>Enter: select first &nbsp;|&nbsp; Esc: close</span>
+      </section>
+      <div class="overlay mn-toast" id="rweb-toast" role="status" hidden>
+        <div class="toast-text"><strong>Split View</strong><div class="mn-toast-body">Open another tab first (Ctrl+T)</div></div>
+        <button class="mn-pebble optical circle" id="rweb-toast-close" type="button" aria-label="Dismiss notification"><span class="face"><span class="icon" aria-hidden="true" style="--glyph: url(../../../meniscus/ui/assets/icons/x.svg)"></span></span></button>
       </div>
     </main>
   </div>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const params = new URLSearchParams(location.search);
+    for (const state of ["solid", "contrast", "reduced-motion"]) {
+      document.body.classList.toggle(state, params.has(state) || (state === "solid" && params.has("contrast")));
+    }
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) document.body.classList.add("reduced-motion");
+
+    const panels = [
+      [$("rweb-palette"), $("rweb-palette-btn"), $("rweb-palette-input"), "switcher"],
+      [$("rweb-find-bar"), $("rweb-find-toggle"), $("rweb-find-input"), "find"],
+      [$("rweb-drawer"), $("rweb-drawer-btn"), null, "drawer"],
+    ];
+    function setPanel(panel, open, restore = false) {
+      const [surface, trigger, field] = panel;
+      surface.hidden = !open;
+      trigger.setAttribute("aria-pressed", String(open));
+      if (open) field?.querySelector("input").focus();
+      else if (restore) trigger.focus();
+    }
+    for (const panel of panels) {
+      const [surface, trigger, , flag] = panel;
+      trigger.addEventListener("click", () => setPanel(panel, surface.hidden, true));
+      if (params.has(flag)) setPanel(panel, true);
+    }
+    $("rweb-find-close").addEventListener("click", () => setPanel(panels[1], false, true));
+    $("rweb-drawer-close").addEventListener("click", () => setPanel(panels[2], false, true));
+    $("rweb-toast-close").addEventListener("click", () => { $("rweb-toast").hidden = true; });
+    $("rweb-toast").hidden = !params.has("toast");
+    $("rweb-status-pill").hidden = !params.has("hover");
+    $("rweb-progress").hidden = !params.has("loading");
+
+    const tabs = [...document.querySelectorAll("[data-tab]")];
+    const closeButtons = [...document.querySelectorAll("[data-close-tab]")];
+    const omnibox = $("rweb-omnibox").querySelector("input");
+    const frame = $("rweb-viewport").querySelector("iframe");
+    const startPage = frame.srcdoc;
+    function selectTab(index) {
+      for (const [i, tab] of tabs.entries()) {
+        tab.setAttribute("aria-selected", String(index === i));
+        tab.parentElement.setAttribute("aria-selected", String(index === i));
+      }
+      omnibox.value = index ? "https://example.com" : "about:srcdoc";
+      frame.title = index ? "Example Domain" : "New Tab";
+      frame.srcdoc = index
+        ? '<!doctype html><title>Example Domain</title><main style="max-width:600px;margin:15vh auto;font:16px system-ui"><h1>Example Domain</h1><p>This domain is for use in documentation examples.</p></main>'
+        : startPage;
+    }
+    function showSecondTab(show) {
+      tabs[1].parentElement.hidden = !show;
+      for (const button of closeButtons) button.hidden = !show;
+    }
+    showSecondTab(params.get("tabs") === "2");
+    for (const [i, tab] of tabs.entries()) tab.addEventListener("click", () => selectTab(i));
+    for (const button of closeButtons) {
+      button.addEventListener("click", () => { showSecondTab(false); selectTab(0); });
+    }
+    $("rweb-new-tab").addEventListener("click", () => {
+      showSecondTab(true);
+      selectTab(0);
+      omnibox.select();
+    });
+    $("rweb-nav-home").addEventListener("click", () => selectTab(0));
+    $("rweb-nav-reload").addEventListener("click", () => { frame.srcdoc = frame.srcdoc; });
+
+    const bookmarks = $("rweb-drawer-bookmarks");
+    const history = $("rweb-drawer-history");
+    function selectLibrary(showHistory) {
+      bookmarks.setAttribute("aria-pressed", String(!showHistory));
+      history.setAttribute("aria-pressed", String(showHistory));
+      $("rweb-library-empty").textContent = showHistory ? "No history." : "No bookmarks.";
+    }
+    bookmarks.addEventListener("click", () => selectLibrary(false));
+    history.addEventListener("click", () => selectLibrary(true));
+    selectLibrary(params.get("drawer") === "history");
+
+    $("rweb-zoom-slider").addEventListener("input", ({ target }) => {
+      $("rweb-zoom-value").value = target.value + "%";
+      target.setAttribute("aria-valuetext", target.value + "%");
+    });
+    for (const [id, attribute] of [["rweb-toggle-bm-bar", "aria-checked"], ["rweb-bookmark-btn", "aria-pressed"]]) {
+      $(id).addEventListener("click", ({ currentTarget }) => {
+        const active = currentTarget.getAttribute(attribute) !== "true";
+        currentTarget.setAttribute(attribute, String(active));
+        if (id === "rweb-bookmark-btn") currentTarget.querySelector(".face").textContent = active ? "★" : "☆";
+      });
+    }
+
+    const paletteInput = $("rweb-palette-input").querySelector("input");
+    const paletteRows = [...document.querySelectorAll(".palette-list .mn-row")];
+    paletteInput.addEventListener("input", () => {
+      const needle = paletteInput.value.trim().toLowerCase();
+      for (const row of paletteRows) row.hidden = !row.textContent.toLowerCase().includes(needle);
+    });
+    for (const row of paletteRows) row.addEventListener("click", () => setPanel(panels[0], false, true));
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        const panel = panels.find(([surface]) => !surface.hidden);
+        if (panel) setPanel(panel, false, true);
+      }
+      if (event.key === "Enter" && event.target === paletteInput) {
+        paletteRows.find((row) => !row.hidden)?.click();
+      }
+    });
+  </script>
   <script type="module">
-    import { bindPressLight, bindToggles, bindTabs } from "../../../meniscus/docs/mocks/kit/controls.js";
+    import { bindPressLight } from "../../../meniscus/docs/mocks/kit/controls.js";
     bindPressLight();
-    bindToggles();
-    bindTabs();
   </script>
 </body>
 </html>
