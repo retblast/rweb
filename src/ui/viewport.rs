@@ -1,13 +1,17 @@
 use super::browser_view::{BrowserView, truncate_label};
-use crate::backend::{CursorKind, ViewCommand};
+use super::keys;
+use crate::backend::{CursorKind, MouseButton as LMouseButton, MouseEventType, ViewCommand};
 use gpui::{
-    AnyElement, Context, CursorStyle, MouseButton, Window, canvas, div, img, prelude::*, px,
+    AnyElement, Context, CursorStyle, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    ScrollDelta, ScrollEvent, Window, canvas, div, img, prelude::*, px,
 };
 use meniscus_core::theme::Tokens;
 use meniscus_ui::{
-    button,
+    button, compositor,
     icons::{self, IconName},
-    materials, panel,
+    materials,
+    palette::CommandPalette,
+    panel,
     toast::toast_card,
     widget,
 };
@@ -45,7 +49,7 @@ impl BrowserView {
         let frame_content =
             if let Some(failed) = self.active_tab_ref().and_then(|t| t.crashed_url.clone()) {
                 let (_, ink, muted) = materials::frost_palette(tokens);
-                div()
+                let recovery = div()
                     .size_full()
                     .flex()
                     .items_center()
@@ -87,14 +91,15 @@ impl BrowserView {
                                 }),
                             )),
                         tokens,
-                    ))
-                    .into_any_element()
+                    ));
+                compositor::overlay_layer(window, recovery).into_any_element()
             } else {
                 let primary = self
                     .active_tab_ref()
                     .and_then(|t| t.frame.clone())
                     .map(|frame| {
                         img(frame)
+                            .rounded(px(tokens.radii.container))
                             .size_full()
                             .object_fit(gpui::ObjectFit::Contain)
                             .into_any_element()
@@ -120,6 +125,7 @@ impl BrowserView {
                         .clone()
                         .map(|frame| {
                             img(frame)
+                                .rounded(px(tokens.radii.container))
                                 .size_full()
                                 .object_fit(gpui::ObjectFit::Contain)
                                 .into_any_element()
@@ -162,6 +168,7 @@ impl BrowserView {
             .absolute()
             .inset_0()
             .id("rweb-viewport")
+            .rounded(px(tokens.radii.container))
             .overflow_hidden()
             .bg(bg_color)
             .cursor(cursor_style)
@@ -205,16 +212,18 @@ impl BrowserView {
             .child(frame_content);
 
         // Keep page input handlers off the ancestors of floating controls.
-        let mut container = div()
+        let container = div()
             .relative()
             .flex_1()
             .min_h_0()
+            .rounded(px(tokens.radii.container))
             .overflow_hidden()
-            .child(page);
+            .child(compositor::base_layer(page));
 
+        let mut overlays = div().absolute().inset_0();
         if let Some(link) = self.active_tab_ref().and_then(|t| t.hover_link.clone()) {
             let short = truncate_label(&link, 72);
-            container = container.child(div().absolute().left(px(12.)).bottom(px(12.)).child(
+            overlays = overlays.child(div().absolute().left(px(12.)).bottom(px(12.)).child(
                 widget::pill("rweb-status-pill", link, IconName::Info, short, tokens),
             ));
         }
@@ -222,25 +231,22 @@ impl BrowserView {
         if self.site_info_open
             && let Some(tab) = self.active_tab_ref()
         {
-            container = container.child(self.render_site_info(tab, tokens, cx));
+            overlays = overlays.child(self.render_site_info(tab, tokens, cx));
         }
         if self.find_open {
-            container = container.child(self.render_find(tokens, window, cx));
+            overlays = overlays.child(self.render_find(tokens, window, cx));
         }
         if self.drawer_open {
-            container = container.child(self.render_drawer(tokens, window, cx));
-        }
-        if self.palette_open {
-            container = container.child(self.render_palette(tokens, window, cx));
+            overlays = overlays.child(self.render_drawer(tokens, window, cx));
         }
         if let Some((mx, my)) = self.context_menu_pos {
-            container = container.child(self.render_context_menu(mx, my, tokens, window, cx));
+            overlays = overlays.child(self.render_context_menu(mx, my, tokens, window, cx));
         }
 
         if let Some(banner) = &self.toast {
             let data = banner.data.clone();
             let weak = cx.weak_entity();
-            container = container.child(
+            overlays = overlays.child(
                 div()
                     .absolute()
                     .occlude()
@@ -262,6 +268,145 @@ impl BrowserView {
             );
         }
 
-        container.into_any_element()
+        if self.palette.read(cx).is_open() {
+            // Keep backdrop clicks out of the page and other open overlays.
+            overlays = overlays.child(
+                div().absolute().inset_0().occlude().child(
+                    CommandPalette::new("rweb-palette", &self.palette)
+                        .width(640.)
+                        .build(tokens, cx),
+                ),
+            );
+        }
+
+        container
+            .child(compositor::overlay_layer(window, overlays))
+            .into_any_element()
+    }
+
+    fn page_position(&self, point: gpui::Point<gpui::Pixels>, window: &Window) -> (i32, i32) {
+        let (ox, oy) = self.viewport_origin.get();
+        let dpr = window.scale_factor();
+        (
+            ((f32::from(point.x) - ox) * dpr) as i32,
+            ((f32::from(point.y) - oy) * dpr) as i32,
+        )
+    }
+
+    fn forward_mouse_down(
+        &mut self,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if event.button == MouseButton::Right {
+            let (ox, oy) = self.viewport_origin.get();
+            self.context_menu_pos = Some((
+                (f32::from(event.position.x) - ox).max(8.0),
+                (f32::from(event.position.y) - oy).max(8.0),
+            ));
+            cx.notify();
+            return;
+        }
+        self.context_menu_pos = None;
+        self.site_info_open = false;
+        cx.notify();
+        window.focus(&self.viewport_focus, cx);
+        let Some(tab) = self.active_tab_ref() else {
+            return;
+        };
+        let (x, y) = self.page_position(event.position, window);
+        let btn = match event.button {
+            MouseButton::Left => LMouseButton::Primary,
+            MouseButton::Right => LMouseButton::Secondary,
+            MouseButton::Middle => LMouseButton::Middle,
+            _ => LMouseButton::None,
+        };
+        let _ = self.engine.send(ViewCommand::Mouse {
+            view_id: tab.id,
+            event_type: MouseEventType::Down,
+            x,
+            y,
+            button: btn,
+            buttons: btn as u32,
+            modifiers: keys::map_modifiers(&event.modifiers),
+            click_count: event.click_count as i32,
+        });
+    }
+
+    fn forward_mouse_up(
+        &mut self,
+        event: &MouseUpEvent,
+        window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) {
+        let Some(tab) = self.active_tab_ref() else {
+            return;
+        };
+        let (x, y) = self.page_position(event.position, window);
+        let btn = match event.button {
+            MouseButton::Left => LMouseButton::Primary,
+            MouseButton::Right => LMouseButton::Secondary,
+            MouseButton::Middle => LMouseButton::Middle,
+            _ => LMouseButton::None,
+        };
+        let _ = self.engine.send(ViewCommand::Mouse {
+            view_id: tab.id,
+            event_type: MouseEventType::Up,
+            x,
+            y,
+            button: btn,
+            buttons: 0,
+            modifiers: keys::map_modifiers(&event.modifiers),
+            click_count: event.click_count as i32,
+        });
+    }
+
+    fn forward_mouse_move(
+        &mut self,
+        event: &MouseMoveEvent,
+        window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) {
+        let Some(tab) = self.active_tab_ref() else {
+            return;
+        };
+        let (x, y) = self.page_position(event.position, window);
+        let buttons = match event.pressed_button {
+            Some(MouseButton::Left) => LMouseButton::Primary as u32,
+            Some(MouseButton::Right) => LMouseButton::Secondary as u32,
+            Some(MouseButton::Middle) => LMouseButton::Middle as u32,
+            _ => 0,
+        };
+        let _ = self.engine.send(ViewCommand::Mouse {
+            view_id: tab.id,
+            event_type: MouseEventType::Move,
+            x,
+            y,
+            button: LMouseButton::None,
+            buttons,
+            modifiers: keys::map_modifiers(&event.modifiers),
+            click_count: 0,
+        });
+    }
+
+    fn forward_wheel(&mut self, event: &ScrollEvent, window: &mut Window, _cx: &mut Context<Self>) {
+        let Some(tab) = self.active_tab_ref() else {
+            return;
+        };
+        let (x, y) = self.page_position(event.position, window);
+        let (dx, dy, precise) = match event.delta {
+            ScrollDelta::Pixels(p) => (f64::from(f32::from(p.x)), f64::from(f32::from(p.y)), true),
+            ScrollDelta::Lines(l) => (f64::from(l.x) * -40.0, f64::from(l.y) * -40.0, false),
+        };
+        let _ = self.engine.send(ViewCommand::Wheel {
+            view_id: tab.id,
+            x,
+            y,
+            delta_x: dx,
+            delta_y: dy,
+            precise,
+            modifiers: keys::map_modifiers(&event.modifiers),
+        });
     }
 }

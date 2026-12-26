@@ -1,13 +1,12 @@
 <!doctype html>
 <!--
   rweb HTML reference mock
-  Target Meniscus revision: d42d01e632f34ecb096385571f8589d39bf1b71f
+  Target Meniscus revision: 959de8d17dd43ca66ccda74e91f052078980d002
   Viewports: 720x640, 1280x820, 1920x1080 at 1x. Interface font: system-ui.
   Fixture: one loaded New Tab, no bookmarks and one about:srcdoc history entry.
   Meniscus gaps at this revision: grouped panes accept IconName only. Live
   favicons and spinners need an element slot. Mute uses a separate toolbar
   control until panes support accessories. Middle-click close needs a callback.
-  Glyphs for new tab, reload, bookmark and find navigation await meniscus#28.
   The offline web frame uses the native start page in src/startpage.rs.
   Query flags: solid, contrast, reduced-motion, switcher, drawer, drawer=history,
   find, hover, toast, loading, tabs=2. Combine flags with &.
@@ -38,15 +37,23 @@
       background: currentColor;
       mask: var(--glyph) center/contain no-repeat;
     }
-    #rweb-shell { display: flex; flex-direction: column; height: 100%; }
+    #rweb-shell {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      padding: 10px;
+      gap: 8px;
+      border-radius: var(--mn-radius-container);
+      overflow: hidden;
+      backdrop-filter: blur(22px);
+      background: color-mix(in srgb, var(--mn-glass-tint) var(--mn-glass-opacity), transparent);
+    }
     #rweb-chrome {
       position: relative;
       backdrop-filter: blur(22px);
-      padding: 8px 10px;
-      gap: 6px;
-      border-width: 0 0 1px;
-      border-radius: 0;
-      box-shadow: none;
+      padding: 10px;
+      gap: 8px;
+      border-radius: var(--mn-radius-container);
       background: color-mix(in srgb, var(--mn-glass-tint) var(--mn-glass-opacity), transparent);
     }
     .frost {
@@ -54,7 +61,7 @@
       backdrop-filter: blur(22px);
     }
     body.solid .frost, body.solid .mn-toast { background: var(--mn-fallback-frost); backdrop-filter: none; }
-    body.solid #rweb-chrome { background: var(--mn-fallback-glass); backdrop-filter: none; }
+    body.solid #rweb-shell, body.solid #rweb-chrome { background: var(--mn-fallback-glass); backdrop-filter: none; }
     body.solid .mn-well { background: var(--mn-fallback-utility); }
     #rweb-tab-strip, #rweb-toolbar { display: flex; align-items: center; gap: 4px; min-width: 0; }
     #rweb-tab-strip { justify-content: space-between; }
@@ -66,7 +73,7 @@
     #rweb-omnibox { flex: 1; min-width: 0; height: 34px; gap: 6px; }
     #rweb-omnibox button { display: grid; place-items: center; }
     [data-close-tab], [data-close-tab] > .face { width: 22px; height: 22px; min-height: 0; }
-    #rweb-viewport { position: relative; flex: 1; min-height: 0; overflow: hidden; background: #0f161c; }
+    #rweb-viewport { border-radius: var(--mn-radius-container); position: relative; flex: 1; min-height: 0; overflow: hidden; background: #0f161c; }
     #rweb-viewport iframe { display: block; width: 100%; height: 100%; border: 0; }
     #rweb-progress {
       height: 12px;
@@ -92,12 +99,13 @@
     #rweb-find-bar { right: 12px; top: 12px; flex-direction: row; align-items: center; gap: 6px; padding: 6px; }
     #rweb-find-bar .mn-sea-field { width: 200px; min-height: 30px; }
     #rweb-status-pill { position: absolute; left: 12px; bottom: 12px; max-width: 60%; }
-    #rweb-palette { left: 50%; translate: -50% 0; top: 28px; width: min(640px, calc(100% - 48px)); padding: 14px; gap: 10px; }
-    #rweb-palette .mn-sea-field { min-height: 36px; padding-inline: 12px; color: var(--mn-ink); }
-    .palette-list { display: flex; flex-direction: column; gap: 4px; max-height: 50vh; overflow: auto; }
-    .palette-list .mn-row { justify-content: space-between; text-align: left; }
+    #rweb-palette-backdrop { inset: 0; background: rgb(0 0 0 / 28%); padding: 72px 16px 0; }
+    #rweb-palette-panel { width: min(640px, 100%); margin: auto; padding: 12px; gap: 8px; }
+    #rweb-palette-panel .mn-sea-field { min-height: 36px; padding-inline: 12px; color: var(--mn-ink); }
+    .palette-list { display: flex; flex-direction: column; gap: 2px; max-height: 50vh; overflow: auto; }
+    .palette-list .mn-row { gap: 8px; text-align: left; }
     .palette-list .mn-row:hover { color: var(--mn-ink); }
-    .palette-list .badge { font-size: 11px; }
+    .palette-list .badge { margin-left: auto; font-size: 11px; color: var(--mn-ink-2); }
     #rweb-drawer { width: min(320px, calc(100% - 24px)); inset: 12px 12px 12px auto; padding: 12px; gap: 10px; }
     .drawer-line, .mn-well-line { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
     #rweb-drawer .mn-sea-field { min-height: 30px; }
@@ -115,32 +123,32 @@
         <div class="mn-tab-group" role="tablist" aria-label="Open tabs">
           <div class="mn-tab" id="grouped-tab-rweb-tab-1" aria-selected="true" role="presentation">
             <button class="mn-tab-pane" id="grouped-pane-rweb-tab-1" type="button" role="tab" aria-selected="true" aria-controls="rweb-viewport" data-tab="0">
-              <span class="icon" aria-hidden="true" style="--glyph: url(../../../meniscus/ui/assets/icons/layout-dashboard.svg)"></span><span class="tab-label" id="rweb-tab-0">New Tab — rweb</span>
+              <span class="icon" aria-hidden="true" style="--glyph: url(../../../meniscus/ui/assets/icons/globe.svg)"></span><span class="tab-label" id="rweb-tab-0">New Tab — rweb</span>
             </button>
             <button class="mn-pebble optical circle" id="grouped-pane-rweb-tab-1-close" type="button" aria-label="Close New Tab — rweb" data-close-tab="0" hidden><span class="face"><span class="icon" aria-hidden="true" style="--glyph: url(../../../meniscus/ui/assets/icons/x.svg)"></span></span></button>
           </div>
           <div class="mn-tab" id="grouped-tab-rweb-tab-2" aria-selected="false" role="presentation" hidden>
             <button class="mn-tab-pane" id="grouped-pane-rweb-tab-2" type="button" role="tab" aria-selected="false" aria-controls="rweb-viewport" data-tab="1">
-              <span class="icon" aria-hidden="true" style="--glyph: url(../../../meniscus/ui/assets/icons/layout-dashboard.svg)"></span><span class="tab-label" id="rweb-tab-1">Example Domain</span>
+              <span class="icon" aria-hidden="true" style="--glyph: url(../../../meniscus/ui/assets/icons/globe.svg)"></span><span class="tab-label" id="rweb-tab-1">Example Domain</span>
             </button>
             <button class="mn-pebble optical circle" id="grouped-pane-rweb-tab-2-close" type="button" aria-label="Close Example Domain" data-close-tab="1" hidden><span class="face"><span class="icon" aria-hidden="true" style="--glyph: url(../../../meniscus/ui/assets/icons/x.svg)"></span></span></button>
           </div>
         </div>
-        <button class="mn-pebble optical circle" id="rweb-new-tab" type="button" aria-label="New tab"><span class="face">+</span></button>
+        <button class="mn-pebble optical circle" id="rweb-new-tab" type="button" aria-label="New tab"><span class="face"><span class="icon" aria-hidden="true" style="--glyph: url(../../../meniscus/ui/assets/icons/plus.svg)"></span></span></button>
       </nav>
       <div id="rweb-toolbar">
         <button class="mn-pebble optical circle" id="rweb-nav-back" type="button" aria-label="Back" disabled><span class="face"><span class="icon" aria-hidden="true" style="--glyph: url(../../../meniscus/ui/assets/icons/arrow-left.svg)"></span></span></button>
-        <button class="mn-pebble optical circle" id="rweb-nav-forward" type="button" aria-label="Forward" disabled><span class="face"><span class="icon" aria-hidden="true" style="--glyph: url(../../../meniscus/ui/assets/icons/chevron-right.svg)"></span></span></button>
-        <button class="mn-pebble optical circle" id="rweb-nav-reload" type="button" aria-label="Reload"><span class="face">↻</span></button>
-        <button class="mn-pebble optical circle" id="rweb-nav-home" type="button" aria-label="Home"><span class="face"><span class="icon" aria-hidden="true" style="--glyph: url(../../../meniscus/ui/assets/icons/layout-dashboard.svg)"></span></span></button>
+        <button class="mn-pebble optical circle" id="rweb-nav-forward" type="button" aria-label="Forward" disabled><span class="face"><span class="icon" aria-hidden="true" style="--glyph: url(../../../meniscus/ui/assets/icons/arrow-right.svg)"></span></span></button>
+        <button class="mn-pebble optical circle" id="rweb-nav-reload" type="button" aria-label="Reload"><span class="face"><span class="icon" aria-hidden="true" style="--glyph: url(../../../meniscus/ui/assets/icons/rotate-cw.svg)"></span></span></button>
+        <button class="mn-pebble optical circle" id="rweb-nav-home" type="button" aria-label="Home"><span class="face"><span class="icon" aria-hidden="true" style="--glyph: url(../../../meniscus/ui/assets/icons/house.svg)"></span></span></button>
         <div class="mn-sea-field" id="rweb-omnibox">
           <button class="mn-pebble optical circle" id="rweb-site-info-btn" type="button" aria-label="Site information"><span class="face"><span class="icon" aria-hidden="true" style="--glyph: url(../../../meniscus/ui/assets/icons/info.svg)"></span></span></button>
           <input type="text" value="about:srcdoc" placeholder="Search or enter address" aria-label="Address bar">
-          <button class="mn-pebble optical circle" id="rweb-bookmark-btn" type="button" aria-label="Bookmark" aria-pressed="false"><span class="face">☆</span></button>
+          <button class="mn-pebble optical circle" id="rweb-bookmark-btn" type="button" aria-label="Bookmark" aria-pressed="false"><span class="face"><span class="icon" aria-hidden="true" style="--glyph: url(../../../meniscus/ui/assets/icons/star.svg)"></span></span></button>
         </div>
-        <button class="mn-pebble optical circle" id="rweb-palette-btn" type="button" aria-label="Quick switcher" aria-pressed="false" aria-controls="rweb-palette"><span class="face"><span class="icon" aria-hidden="true" style="--glyph: url(../../../meniscus/ui/assets/icons/grid-2x2.svg)"></span></span></button>
+        <button class="mn-pebble optical circle" id="rweb-palette-btn" type="button" aria-label="Quick switcher" aria-pressed="false" aria-controls="rweb-palette-backdrop"><span class="face"><span class="icon" aria-hidden="true" style="--glyph: url(../../../meniscus/ui/assets/icons/panels-top-left.svg)"></span></span></button>
         <button class="mn-pebble optical circle" id="rweb-find-toggle" type="button" aria-label="Find in page" aria-pressed="false" aria-controls="rweb-find-bar"><span class="face"><span class="icon" aria-hidden="true" style="--glyph: url(../../../meniscus/ui/assets/icons/search.svg)"></span></span></button>
-        <button class="mn-pebble optical circle" id="rweb-drawer-btn" type="button" aria-label="History and bookmarks" aria-pressed="false" aria-controls="rweb-drawer"><span class="face"><span class="icon" aria-hidden="true" style="--glyph: url(../../../meniscus/ui/assets/icons/settings.svg)"></span></span></button>
+        <button class="mn-pebble optical circle" id="rweb-drawer-btn" type="button" aria-label="History and bookmarks" aria-pressed="false" aria-controls="rweb-drawer"><span class="face"><span class="icon" aria-hidden="true" style="--glyph: url(../../../meniscus/ui/assets/icons/library.svg)"></span></span></button>
       </div>
       <div id="rweb-progress" role="progressbar" aria-label="Loading page" hidden></div>
     </header>
@@ -286,8 +294,8 @@
       <section class="overlay frost mn-card" id="rweb-find-bar" aria-label="Find in page" hidden>
         <label class="mn-sea-field" id="rweb-find-input"><input type="text" placeholder="Find in page" aria-label="Find in page"></label>
         <span class="mn-widget-meta" id="rweb-find-count"></span>
-        <button class="mn-pebble optical circle" id="rweb-find-prev" type="button" aria-label="Previous match"><span class="face">▲</span></button>
-        <button class="mn-pebble optical circle" id="rweb-find-next" type="button" aria-label="Next match"><span class="face">▼</span></button>
+        <button class="mn-pebble optical circle" id="rweb-find-prev" type="button" aria-label="Previous match"><span class="face"><span class="icon" aria-hidden="true" style="--glyph: url(../../../meniscus/ui/assets/icons/chevron-up.svg)"></span></span></button>
+        <button class="mn-pebble optical circle" id="rweb-find-next" type="button" aria-label="Next match"><span class="face"><span class="icon" aria-hidden="true" style="--glyph: url(../../../meniscus/ui/assets/icons/chevron-down.svg)"></span></span></button>
         <button class="mn-pebble optical circle" id="rweb-find-close" type="button" aria-label="Close find bar"><span class="face"><span class="icon" aria-hidden="true" style="--glyph: url(../../../meniscus/ui/assets/icons/x.svg)"></span></span></button>
       </section>
       <section class="overlay frost mn-card" id="rweb-drawer" aria-label="Library" hidden>
@@ -316,23 +324,24 @@
             <button type="button" class="mn-row" id="rweb-clear-history">Clear all history</button>
             <div class="drawer-line">
               <button type="button" class="mn-row" id="rweb-hist-0">New Tab — rweb</button>
-              <button type="button" class="mn-pebble optical circle" id="rweb-hist-del-0" aria-label="Delete history entry"><span class="face">×</span></button>
+              <button type="button" class="mn-pebble optical circle" id="rweb-hist-del-0" aria-label="Delete history entry"><span class="face"><span class="icon" aria-hidden="true" style="--glyph: url(../../../meniscus/ui/assets/icons/x.svg)"></span></span></button>
             </div>
           </div>
         </div>
       </section>
-      <section class="overlay frost mn-card" id="rweb-palette" aria-label="Quick switcher" hidden>
-        <label class="mn-sea-field" id="rweb-palette-input"><input type="text" placeholder="Jump to tab, bookmark, history, or command..." aria-label="Jump to tab, bookmark, history, or command..."></label>
-        <div class="palette-list" id="rweb-palette-list">
-          <button class="mn-row" id="rweb-palette-item-0" aria-selected="true" type="button">New Tab — rweb<span class="badge">TAB</span></button>
-          <button class="mn-row" id="rweb-palette-item-1" type="button">New Tab — rweb<span class="badge">HISTORY</span></button>
-          <button class="mn-row" id="rweb-palette-item-2" type="button">New Tab<span class="badge">CMD</span></button>
-          <button class="mn-row" id="rweb-palette-item-3" type="button">New Private Tab<span class="badge">CMD</span></button>
-          <button class="mn-row" id="rweb-palette-item-4" type="button">Toggle Split View<span class="badge">CMD</span></button>
-          <button class="mn-row" id="rweb-palette-item-5" type="button">Toggle Bookmarks Bar<span class="badge">CMD</span></button>
-          <button class="mn-row" id="rweb-palette-item-6" type="button">Clear History<span class="badge">CMD</span></button>
+      <section class="overlay" id="rweb-palette-backdrop" aria-label="Quick switcher" hidden>
+        <div class="mn-card frost" id="rweb-palette-panel">
+          <label class="mn-sea-field" id="rweb-palette-search"><span class="icon" aria-hidden="true" style="--glyph: url(../../../meniscus/ui/assets/icons/search.svg)"></span><input type="text" placeholder="Jump to tab, bookmark, history, or command..." aria-label="Jump to tab, bookmark, history, or command..."></label>
+          <div class="palette-list" id="rweb-palette-list" role="listbox" aria-label="Command palette results">
+            <button class="mn-row" role="option" id="rweb-palette-item-tab-1" aria-selected="true" type="button"><span class="icon" aria-hidden="true" style="--glyph: url(../../../meniscus/ui/assets/icons/globe.svg)"></span>New Tab — rweb<span class="badge">about:srcdoc</span></button>
+            <button class="mn-row" role="option" id="rweb-palette-item-history-0" type="button"><span class="icon" aria-hidden="true" style="--glyph: url(../../../meniscus/ui/assets/icons/rotate-ccw-clock.svg)"></span>New Tab — rweb<span class="badge">about:srcdoc</span></button>
+            <button class="mn-row" role="option" id="rweb-palette-item-new-tab" type="button"><span class="icon" aria-hidden="true" style="--glyph: url(../../../meniscus/ui/assets/icons/plus.svg)"></span>New Tab<span class="badge">Control+T</span></button>
+            <button class="mn-row" role="option" id="rweb-palette-item-new-private-tab" type="button"><span class="icon" aria-hidden="true" style="--glyph: url(../../../meniscus/ui/assets/icons/venetian-mask.svg)"></span>New Private Tab<span class="badge">Control+Shift+N</span></button>
+            <button class="mn-row" role="option" id="rweb-palette-item-split" type="button"><span class="icon" aria-hidden="true" style="--glyph: url(../../../meniscus/ui/assets/icons/columns-2.svg)"></span>Toggle Split View<span class="badge">Control+\</span></button>
+            <button class="mn-row" role="option" id="rweb-palette-item-bookmarks-bar" type="button"><span class="icon" aria-hidden="true" style="--glyph: url(../../../meniscus/ui/assets/icons/bookmark.svg)"></span>Toggle Bookmarks Bar<span class="badge">Control+Shift+B</span></button>
+            <button class="mn-row" role="option" id="rweb-palette-item-clear-history" type="button"><span class="icon" aria-hidden="true" style="--glyph: url(../../../meniscus/ui/assets/icons/trash.svg)"></span>Clear History</button>
+          </div>
         </div>
-        <span>Enter: select first &nbsp;|&nbsp; Esc: close</span>
       </section>
       <div class="overlay mn-toast" id="rweb-toast" role="status" hidden>
         <div class="toast-text"><strong>Split View</strong><div class="mn-toast-body">Open another tab first (Ctrl+T)</div></div>
@@ -349,7 +358,7 @@
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) document.body.classList.add("reduced-motion");
 
     const panels = [
-      [$("rweb-palette"), $("rweb-palette-btn"), $("rweb-palette-input"), "switcher"],
+      [$("rweb-palette-backdrop"), $("rweb-palette-btn"), $("rweb-palette-search"), "switcher"],
       [$("rweb-find-bar"), $("rweb-find-toggle"), $("rweb-find-input"), "find"],
       [$("rweb-drawer"), $("rweb-drawer-btn"), null, "drawer"],
     ];
@@ -357,6 +366,11 @@
       const [surface, trigger, field] = panel;
       surface.hidden = !open;
       trigger.setAttribute("aria-pressed", String(open));
+      if (open && panel === panels[0]) {
+        const input = field.querySelector("input");
+        input.value = "";
+        input.dispatchEvent(new Event("input"));
+      }
       if (open) field?.querySelector("input").focus();
       else if (restore) trigger.focus();
     }
@@ -418,7 +432,7 @@
     for (const button of [$("rweb-clear-history"), $("rweb-hist-del-0")]) {
       button.addEventListener("click", () => {
         hasHistory = false;
-        $("rweb-palette-item-1").remove();
+        $("rweb-palette-item-history-0").remove();
         selectLibrary(true);
       });
     }
@@ -434,11 +448,13 @@
       $(id).addEventListener("click", ({ currentTarget }) => {
         const active = currentTarget.getAttribute(attribute) !== "true";
         currentTarget.setAttribute(attribute, String(active));
-        if (id === "rweb-bookmark-btn") currentTarget.querySelector(".face").textContent = active ? "★" : "☆";
       });
     }
 
-    const paletteInput = $("rweb-palette-input").querySelector("input");
+    const paletteInput = $("rweb-palette-search").querySelector("input");
+    $("rweb-palette-backdrop").addEventListener("mousedown", (event) => {
+      if (event.target === event.currentTarget) setPanel(panels[0], false, true);
+    });
     const paletteRows = [...document.querySelectorAll(".palette-list .mn-row")];
     paletteInput.addEventListener("input", () => {
       const needle = paletteInput.value.trim().toLowerCase();
@@ -464,8 +480,15 @@
         const panel = panels.find(([surface]) => !surface.hidden);
         if (panel) setPanel(panel, false, true);
       }
-      if (event.key === "Enter" && event.target === paletteInput) {
-        paletteRows.find((row) => !row.hidden)?.click();
+      if (event.target === paletteInput) {
+        const visible = paletteRows.filter((row) => row.isConnected && !row.hidden);
+        const current = visible.findIndex((row) => row.getAttribute("aria-selected") === "true");
+        if (event.key === "Enter") visible[current]?.click();
+        if (visible.length && ["ArrowUp", "ArrowDown"].includes(event.key)) {
+          event.preventDefault();
+          const next = (current + (event.key === "ArrowUp" ? -1 : 1) + visible.length) % visible.length;
+          visible.forEach((row, i) => row.setAttribute("aria-selected", String(i === next)));
+        }
       }
     });
   </script>

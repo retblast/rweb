@@ -1,9 +1,9 @@
-use super::browser_view::{BrowserView, TabState, truncate_label};
+use super::browser_view::{BrowserView, CHROME_INSET, TabState, truncate_label};
 use crate::{backend::ViewCommand, startpage::NEWTAB_URL};
 use gpui::{AnyElement, Context, Focusable, Window, div, prelude::*, px};
-use meniscus_core::theme::{SurfaceTag, Tokens};
+use meniscus_core::theme::Tokens;
 use meniscus_ui::{
-    button, compositor, controls,
+    button, controls,
     icons::{self, IconName},
     level, materials,
     row::Row,
@@ -53,10 +53,7 @@ impl BrowserView {
         let bookmark_inline = button::icon_button(
             "rweb-bookmark-btn",
             "Bookmark",
-            div()
-                .text_sm()
-                .text_color(ink)
-                .child(if is_bookmarked { "★" } else { "☆" }),
+            icons::sized_icon(IconName::Star, 14., ink),
             Some(is_bookmarked),
             true,
             tokens,
@@ -74,15 +71,15 @@ impl BrowserView {
             .child(div().flex_1().min_w_0().child(Input::new(&self.omnibox)))
             .child(bookmark_inline);
 
-        let reload_icon = if is_loading {
-            icons::sized_icon(IconName::X, 13., ink).into_any_element()
-        } else {
-            div()
-                .text_sm()
-                .text_color(ink)
-                .child("↻")
-                .into_any_element()
-        };
+        let reload_icon = icons::sized_icon(
+            if is_loading {
+                IconName::X
+            } else {
+                IconName::RotateCw
+            },
+            14.,
+            ink,
+        );
 
         let toolbar = div()
             .id("rweb-toolbar")
@@ -105,11 +102,7 @@ impl BrowserView {
             .child(button::icon_button(
                 "rweb-nav-forward",
                 "Forward",
-                icons::sized_icon(
-                    IconName::ChevronRight,
-                    14.,
-                    if can_fwd { ink } else { muted },
-                ),
+                icons::sized_icon(IconName::ArrowRight, 14., if can_fwd { ink } else { muted }),
                 None,
                 can_fwd,
                 tokens,
@@ -142,7 +135,7 @@ impl BrowserView {
             .child(button::icon_button(
                 "rweb-nav-home",
                 "Home",
-                icons::sized_icon(IconName::LayoutDashboard, 14., ink),
+                icons::sized_icon(IconName::House, 14., ink),
                 None,
                 true,
                 tokens,
@@ -154,19 +147,12 @@ impl BrowserView {
             .child(button::icon_button(
                 "rweb-palette-btn",
                 "Quick switcher",
-                icons::sized_icon(IconName::Grid2x2, 14., ink),
-                Some(self.palette_open),
+                icons::sized_icon(IconName::PanelsTopLeft, 14., ink),
+                Some(self.palette.read(cx).is_open()),
                 true,
                 tokens,
                 cx.listener(|this, _, window, cx| {
-                    this.palette_open = !this.palette_open;
-                    if this.palette_open {
-                        let focus = this.palette_input.read(cx).focus_handle(cx);
-                        window.focus(&focus, cx);
-                    } else {
-                        window.focus(&this.viewport_focus, cx);
-                    }
-                    cx.notify();
+                    this.toggle_palette(window, cx);
                 }),
             ))
             .child(button::icon_button(
@@ -177,21 +163,19 @@ impl BrowserView {
                 true,
                 tokens,
                 cx.listener(|this, _, window, cx| {
-                    this.find_open = !this.find_open;
                     if this.find_open {
-                        let focus = this.find_input.read(cx).focus_handle(cx);
-                        window.focus(&focus, cx);
-                    } else if let Some(tab) = this.active_tab_ref() {
-                        window.focus(&this.viewport_focus, cx);
-                        let _ = this.engine.send(ViewCommand::FindEnd { view_id: tab.id });
+                        this.close_find(window, cx);
+                    } else {
+                        this.find_open = true;
+                        window.focus(&this.find_input.read(cx).focus_handle(cx), cx);
+                        cx.notify();
                     }
-                    cx.notify();
                 }),
             ))
             .child(button::icon_button(
                 "rweb-drawer-btn",
                 "History and bookmarks",
-                icons::sized_icon(IconName::Settings, 14., ink),
+                icons::sized_icon(IconName::Library, 14., ink),
                 Some(self.drawer_open),
                 true,
                 tokens,
@@ -202,20 +186,11 @@ impl BrowserView {
                 }),
             ));
 
-        let prefs = tokens.preferences();
         let mut chrome = div()
-            .id("rweb-chrome")
-            .relative()
             .flex()
             .flex_col()
-            .gap(px(6.))
-            .px(px(10.))
-            .pt(px(8.))
-            .pb(px(8.))
-            .border_b_1()
-            .border_color(materials::bar_edge(tokens))
-            .bg(materials::bar_background(tokens))
-            .child(compositor::surface_hint(0., SurfaceTag::Glass, prefs))
+            .gap(px(8.))
+            .p(px(CHROME_INSET))
             .child(top_bar)
             .child(toolbar);
 
@@ -243,10 +218,12 @@ impl BrowserView {
             chrome = chrome.child(bar);
         }
 
-        chrome
-            .when(is_loading, |el| {
-                el.child(level::loading_bar("rweb-progress", tokens))
-            })
+        let chrome = chrome.when(is_loading, |el| {
+            el.child(level::loading_bar("rweb-progress", tokens))
+        });
+        materials::ambient_chrome(chrome, tokens.radii.container, tokens)
+            .id("rweb-chrome")
+            .flex_shrink_0()
             .into_any_element()
     }
 }

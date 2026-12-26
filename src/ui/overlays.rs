@@ -1,7 +1,4 @@
-use super::{
-    browser_view::{BrowserView, TabState, truncate_label},
-    palette,
-};
+use super::browser_view::{BrowserView, TabState, truncate_label};
 use crate::backend::ViewCommand;
 use gpui::{AnyElement, ClipboardItem, Context, Focusable, Window, div, prelude::*, px};
 use meniscus_core::theme::Tokens;
@@ -65,6 +62,16 @@ impl BrowserView {
             .into_any_element()
     }
 
+    pub(super) fn close_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.find_open = false;
+        self.find_status.clear();
+        if let Some(tab) = self.active_tab_ref() {
+            let _ = self.engine.send(ViewCommand::FindEnd { view_id: tab.id });
+        }
+        window.focus(&self.viewport_focus, cx);
+        cx.notify();
+    }
+
     pub(super) fn render_find(
         &self,
         tokens: &Tokens,
@@ -104,7 +111,7 @@ impl BrowserView {
                     .child(button::icon_button(
                         "rweb-find-prev",
                         "Previous match",
-                        div().text_xs().text_color(ink).child("▲"),
+                        icons::sized_icon(IconName::ChevronUp, 14., ink),
                         None,
                         true,
                         tokens,
@@ -117,7 +124,7 @@ impl BrowserView {
                     .child(button::icon_button(
                         "rweb-find-next",
                         "Next match",
-                        div().text_xs().text_color(ink).child("▼"),
+                        icons::sized_icon(IconName::ChevronDown, 14., ink),
                         None,
                         true,
                         tokens,
@@ -135,13 +142,7 @@ impl BrowserView {
                         true,
                         tokens,
                         cx.listener(|this, _, window, cx| {
-                            this.find_open = false;
-                            this.find_status.clear();
-                            if let Some(tab) = this.active_tab_ref() {
-                                let _ = this.engine.send(ViewCommand::FindEnd { view_id: tab.id });
-                            }
-                            window.focus(&this.viewport_focus, cx);
-                            cx.notify();
+                            this.close_find(window, cx);
                         }),
                     )),
                 tokens,
@@ -172,6 +173,7 @@ impl BrowserView {
         let menu = menu
             .child(
                 Row::new("rweb-ctx-reload", "Reload")
+                    .aria_keyshortcuts("Control+R")
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.context_menu_pos = None;
                         if let Some(tab) = this.active_tab_ref() {
@@ -197,6 +199,7 @@ impl BrowserView {
             )
             .child(
                 Row::new("rweb-ctx-split", "Toggle split view")
+                    .aria_keyshortcuts("Control+\\")
                     .selected(self.split_tab.is_some())
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.context_menu_pos = None;
@@ -204,86 +207,15 @@ impl BrowserView {
                     }))
                     .build(tokens),
             );
-        let height = f32::from(window.viewport_size().height) - self.viewport_origin.get().1;
-        let width = f32::from(window.viewport_size().width);
+        let (w, h) = self.viewport_size.get();
+        let width = w as f32 / window.scale_factor();
+        let height = h as f32 / window.scale_factor();
         div()
             .absolute()
             .occlude()
             .left(px(mx.min(width - 232.).max(0.)))
             .top(px(my.min(height - 192.).max(0.)))
             .child(panel::frost_panel("rweb-context-menu", 1., menu, tokens))
-            .into_any_element()
-    }
-
-    pub(super) fn render_palette(
-        &self,
-        tokens: &Tokens,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let (_, _, muted) = materials::frost_palette(tokens);
-        let focused = self
-            .palette_input
-            .read(cx)
-            .focus_handle(cx)
-            .is_focused(window);
-        let width = (f32::from(window.viewport_size().width) - 48.).clamp(0., 640.);
-        let height =
-            (f32::from(window.viewport_size().height) - self.viewport_origin.get().1 - 164.)
-                .clamp(0., 480.);
-        let query = self.palette_input.read(cx).value().to_string();
-        let tab_entries: Vec<(String, String, bool)> = self
-            .tabs
-            .iter()
-            .map(|t| (t.display_title(), t.url.clone(), t.is_private))
-            .collect();
-        let items = palette::build_palette_items(&query, &tab_entries, &self.data);
-
-        let mut list = div()
-            .id("rweb-palette-list")
-            .flex()
-            .flex_col()
-            .gap(px(4.))
-            .max_h(px(height))
-            .overflow_y_scroll();
-        for (i, item) in items.into_iter().enumerate() {
-            list = list.child(
-                Row::new(format!("rweb-palette-item-{i}"), item.title)
-                    .selected(i == 0)
-                    .trailing_label(item.badge)
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.execute_palette_action(item.action.clone(), window, cx);
-                    }))
-                    .build(tokens),
-            );
-        }
-        let content = div()
-            .w(px(width))
-            .p(px(14.))
-            .flex()
-            .flex_col()
-            .gap(px(10.))
-            .child(
-                controls::field("rweb-palette-input".into(), focused, tokens)
-                    .h(px(36.))
-                    .px(px(12.))
-                    .flex()
-                    .items_center()
-                    .child(Input::new(&self.palette_input)),
-            )
-            .child(controls::reveal_focus(list, &self.palette_scroll, tokens))
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(muted)
-                    .child("Enter: select first  |  Esc: close"),
-            );
-        div()
-            .absolute()
-            .occlude()
-            .left(px((f32::from(window.viewport_size().width) - width) / 2.))
-            .top(px(28.))
-            .child(panel::frost_panel("rweb-palette", 1., content, tokens))
             .into_any_element()
     }
 }

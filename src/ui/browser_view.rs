@@ -7,12 +7,14 @@ use crate::{
 };
 use gpui::{
     ClipboardItem, Context, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
-    Render, RenderImage, Window, div, prelude::*,
+    Render, RenderImage, Window, div, prelude::*, px,
 };
 use image::RgbaImage;
 use meniscus_core::theme::Tokens;
 use meniscus_ui::{
-    compositor, controls, tab,
+    compositor, controls,
+    palette::{CommandPaletteState, PaletteEvent},
+    panel, tab,
     text_input::{InputEvent, InputState},
     toast::ToastData,
 };
@@ -23,6 +25,9 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+
+pub(super) const WINDOW_INSET: f32 = 10.;
+pub(super) const CHROME_INSET: f32 = 10.;
 
 pub(super) struct TabState {
     pub(super) id: ViewId,
@@ -101,7 +106,6 @@ pub struct BrowserView {
     saves: Option<async_channel::Sender<BrowserData>>,
     pub(super) data: BrowserData,
     pub(super) tabs: Vec<TabState>,
-    pub(super) tab_scroll: super::tabs::TabScroll,
     pub(super) tab_reveal: tab::GroupedTabReveal,
     pub(super) active_tab: usize,
     pub(super) split_tab: Option<usize>,
@@ -109,7 +113,8 @@ pub struct BrowserView {
     pub(super) omnibox: Entity<InputState>,
     pub(super) find_input: Entity<InputState>,
     pub(super) library_filter: Entity<InputState>,
-    pub(super) palette_input: Entity<InputState>,
+    pub(super) palette: Entity<CommandPaletteState>,
+    pub(super) palette_actions: std::collections::HashMap<gpui::SharedString, PaletteAction>,
     pub(super) pressed_keys: std::collections::HashMap<String, ViewId>,
     pub(super) viewport_focus: FocusHandle,
     pub(super) viewport_origin: Rc<Cell<(f32, f32)>>,
@@ -120,8 +125,6 @@ pub struct BrowserView {
     pub(super) drawer_open: bool,
     pub(super) drawer_tab: DrawerTab,
     pub(super) drawer_scroll: controls::PageScroll,
-    pub(super) palette_scroll: controls::PageScroll,
-    pub(super) palette_open: bool,
     pub(super) site_info_open: bool,
     pub(super) context_menu_pos: Option<(f32, f32)>,
     pending_window_title: Option<String>,
@@ -158,10 +161,10 @@ impl BrowserView {
             input.set_placeholder("Filter library...", window, cx);
             input
         });
-        let palette_input = cx.new(|cx| {
-            let mut input = InputState::new(window, cx);
-            input.set_placeholder("Jump to tab, bookmark, history, or command...", window, cx);
-            input
+        let palette = cx.new(|cx| {
+            let mut state = CommandPaletteState::new(window, cx);
+            state.set_placeholder("Jump to tab, bookmark, history, or command...", window, cx);
+            state
         });
 
         let restore_tabs = initial_urls.is_empty() && !data.session.tabs.is_empty();
@@ -183,15 +186,15 @@ impl BrowserView {
             saves: store.and_then(save_queue),
             data,
             tabs: Vec::new(),
-            tab_scroll: Default::default(),
             tab_reveal: tab::GroupedTabReveal::default(),
             active_tab: 0,
             split_tab: None,
             next_view_id: 1,
-            omnibox,
+            omnibox: omnibox.clone(),
             find_input: find_input.clone(),
             library_filter: library_filter.clone(),
-            palette_input: palette_input.clone(),
+            palette: palette.clone(),
+            palette_actions: Default::default(),
             pressed_keys: Default::default(),
             viewport_focus: cx.focus_handle(),
             viewport_origin: Rc::new(Cell::new((0., 116.))),
@@ -202,8 +205,6 @@ impl BrowserView {
             drawer_open: false,
             drawer_tab: DrawerTab::Bookmarks,
             drawer_scroll: Default::default(),
-            palette_scroll: Default::default(),
-            palette_open: false,
             site_info_open: false,
             context_menu_pos: None,
             pending_window_title: None,
@@ -219,37 +220,78 @@ impl BrowserView {
         view.sync_omnibox_from_active(window, cx);
         view.queue_window_title();
 
-        cx.subscribe(&find_input, |this, entity, event: &InputEvent, cx| {
-            if *event == InputEvent::Change && this.find_open {
-                let query = entity.read(cx).value().to_string();
-                if let Some(view_id) = this.active_tab_ref().map(|t| t.id) {
-                    if query.is_empty() {
-                        this.find_status.clear();
-                        let _ = this.engine.send(ViewCommand::FindEnd { view_id });
-                    } else {
-                        let _ = this.engine.send(ViewCommand::Find { view_id, query });
-                    }
-                    cx.notify();
+        cx.subscribe_in(
+            &omnibox,
+            window,
+            |this, input, event, window, cx| match event {
+                InputEvent::Submit => {
+                    let query = input.read(cx).value();
+                    this.navigate_active(&query, window, cx);
                 }
+                InputEvent::Cancel => {
+                    this.sync_omnibox_from_active(window, cx);
+                    window.focus(&this.viewport_focus, cx);
+                }
+                InputEvent::Change => {}
+            },
+        )
+        .detach();
+
+        cx.subscribe_in(&find_input, window, |this, input, event, window, cx| {
+            if !this.find_open {
+                return;
             }
+            if *event == InputEvent::Cancel {
+                this.close_find(window, cx);
+                return;
+            }
+            let Some(view_id) = this.active_tab_ref().map(|tab| tab.id) else {
+                return;
+            };
+            let query = input.read(cx).value();
+            let command = if query.is_empty() {
+                this.find_status.clear();
+                ViewCommand::FindEnd { view_id }
+            } else if *event == InputEvent::Change {
+                ViewCommand::Find {
+                    view_id,
+                    query: query.to_string(),
+                }
+            } else if window.modifiers().shift {
+                ViewCommand::FindPrev { view_id }
+            } else {
+                ViewCommand::FindNext { view_id }
+            };
+            let _ = this.engine.send(command);
+            cx.notify();
         })
         .detach();
 
-        cx.subscribe(&library_filter, |this, _, event: &InputEvent, cx| {
-            if *event == InputEvent::Change {
-                this.drawer_scroll.cancel();
-                this.drawer_scroll.set_offset(Default::default());
-                cx.notify();
+        cx.subscribe_in(&library_filter, window, |this, _, event, window, cx| {
+            match event {
+                InputEvent::Change => {
+                    this.drawer_scroll.cancel();
+                    this.drawer_scroll.set_offset(Default::default());
+                }
+                InputEvent::Cancel => {
+                    this.drawer_open = false;
+                    window.focus(&this.viewport_focus, cx);
+                }
+                InputEvent::Submit => return,
             }
+            cx.notify();
         })
         .detach();
 
-        cx.subscribe(&palette_input, |this, _, event: &InputEvent, cx| {
-            if *event == InputEvent::Change {
-                this.palette_scroll.cancel();
-                this.palette_scroll.set_offset(Default::default());
-                cx.notify();
+        cx.observe(&palette, |_, _, cx| cx.notify()).detach();
+        cx.subscribe_in(&palette, window, |this, _, event, window, cx| {
+            if let PaletteEvent::Select(id) = event
+                && let Some(action) = this.palette_actions.remove(id)
+            {
+                this.execute_palette_action(action, window, cx);
             }
+            this.palette_actions.clear();
+            cx.notify();
         })
         .detach();
 
@@ -546,18 +588,6 @@ impl BrowserView {
         cx.notify();
     }
 
-    fn has_page_overlay(&self) -> bool {
-        self.drawer_open
-            || self.find_open
-            || self.palette_open
-            || self.site_info_open
-            || self.context_menu_pos.is_some()
-            || self.toast.is_some()
-            || self
-                .active_tab_ref()
-                .is_some_and(|tab| tab.hover_link.is_some() || tab.crashed_url.is_some())
-    }
-
     fn handle_engine_event(&mut self, event: ViewEvent, cx: &mut Context<Self>) {
         match event {
             // The receive loop handles page frames on the background executor.
@@ -701,18 +731,18 @@ impl BrowserView {
         }
     }
 
-    pub(super) fn execute_palette_action(
+    fn execute_palette_action(
         &mut self,
         action: PaletteAction,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.palette_open = false;
-        self.palette_input.update(cx, |input, cx| {
-            input.set_value("", window, cx);
-        });
         match action {
-            PaletteAction::SwitchTab(idx) => self.switch_tab(idx, window, cx),
+            PaletteAction::SwitchTab(id) => {
+                if let Some(index) = self.tabs.iter().position(|tab| tab.id == id) {
+                    self.switch_tab(index, window, cx);
+                }
+            }
             PaletteAction::Navigate(url) => self.navigate_active(&url, window, cx),
             PaletteAction::NewTab => {
                 self.create_tab_internal(NEWTAB_URL.to_owned(), false, true, window, cx);
@@ -753,28 +783,24 @@ impl Render for BrowserView {
             }
         }
 
-        let mut tokens = self.tokens(window, cx);
-        // All controls paint on the base surface. The compositor can blur the
-        // desktop behind the bar, but not web content in the same buffer.
-        compositor::configure_window(window, &tokens, false);
-        let chrome = self.render_chrome(&tokens, window, cx);
-        if tokens.blur_available() && self.has_page_overlay() {
-            let mut prefs = tokens.preferences();
-            prefs.force_opaque = true;
-            tokens.set_preferences(prefs);
-        }
+        let tokens = self.tokens(window, cx);
+        compositor::configure_window(window, &tokens, true);
         self.last_sent_size = self.viewport_size.get();
 
-        div()
-            .id("rweb-shell")
+        let chrome = self.render_chrome(&tokens, window, cx);
+        let content = div()
             .size_full()
             .flex()
             .flex_col()
+            .p(px(WINDOW_INSET))
+            .gap(px(8.))
             .on_modifiers_changed(cx.listener(|_, _, _, cx| cx.notify()))
+            .capture_key_down(cx.listener(Self::capture_switcher))
             .on_key_down(cx.listener(Self::handle_global_keydown))
             .on_key_up(cx.listener(Self::handle_global_keyup))
-            .child(chrome)
-            .child(self.render_viewport(&tokens, window, cx))
+            .child(compositor::overlay_layer(window, chrome))
+            .child(self.render_viewport(&tokens, window, cx));
+        panel::window_shell("rweb-shell", content, &tokens).into_any_element()
     }
 }
 

@@ -8,9 +8,9 @@ license = "MIT"
 [dependencies]
 gpui = { git = "https://github.com/retblast/gpui.git", rev = "32e777506226813e1a20199347e121230894e21e" }
 gpui_platform = { git = "https://github.com/retblast/gpui.git", rev = "32e777506226813e1a20199347e121230894e21e", features = ["wayland"] }
-meniscus-core = { git = "https://github.com/retblast/meniscus.git", rev = "d42d01e632f34ecb096385571f8589d39bf1b71f" }
-meniscus-client = { git = "https://github.com/retblast/meniscus.git", rev = "d42d01e632f34ecb096385571f8589d39bf1b71f" }
-meniscus-ui = { git = "https://github.com/retblast/meniscus.git", rev = "d42d01e632f34ecb096385571f8589d39bf1b71f" }
+meniscus-core = { git = "https://github.com/retblast/meniscus.git", rev = "959de8d17dd43ca66ccda74e91f052078980d002" }
+meniscus-client = { git = "https://github.com/retblast/meniscus.git", rev = "959de8d17dd43ca66ccda74e91f052078980d002" }
+meniscus-ui = { git = "https://github.com/retblast/meniscus.git", rev = "959de8d17dd43ca66ccda74e91f052078980d002" }
 async-channel = "2"
 derive_more = { version = "2", default-features = false, features = ["display", "from"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
