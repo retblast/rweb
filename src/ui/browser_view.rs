@@ -546,6 +546,18 @@ impl BrowserView {
         cx.notify();
     }
 
+    fn has_page_overlay(&self) -> bool {
+        self.drawer_open
+            || self.find_open
+            || self.palette_open
+            || self.site_info_open
+            || self.context_menu_pos.is_some()
+            || self.toast.is_some()
+            || self
+                .active_tab_ref()
+                .is_some_and(|tab| tab.hover_link.is_some() || tab.crashed_url.is_some())
+    }
+
     fn handle_engine_event(&mut self, event: ViewEvent, cx: &mut Context<Self>) {
         match event {
             // The receive loop handles page frames on the background executor.
@@ -741,8 +753,16 @@ impl Render for BrowserView {
             }
         }
 
-        let tokens = self.tokens(window, cx);
-        compositor::configure_window(window, &tokens, true);
+        let mut tokens = self.tokens(window, cx);
+        // All controls paint on the base surface. The compositor can blur the
+        // desktop behind the bar, but not web content in the same buffer.
+        compositor::configure_window(window, &tokens, false);
+        let chrome = self.render_chrome(&tokens, window, cx);
+        if tokens.blur_available() && self.has_page_overlay() {
+            let mut prefs = tokens.preferences();
+            prefs.force_opaque = true;
+            tokens.set_preferences(prefs);
+        }
         self.last_sent_size = self.viewport_size.get();
 
         div()
@@ -753,7 +773,7 @@ impl Render for BrowserView {
             .on_modifiers_changed(cx.listener(|_, _, _, cx| cx.notify()))
             .on_key_down(cx.listener(Self::handle_global_keydown))
             .on_key_up(cx.listener(Self::handle_global_keyup))
-            .child(self.render_chrome(&tokens, window, cx))
+            .child(chrome)
             .child(self.render_viewport(&tokens, window, cx))
     }
 }

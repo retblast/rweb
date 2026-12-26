@@ -155,6 +155,9 @@ impl BrowserView {
                 }
             };
 
+        let crashed = self
+            .active_tab_ref()
+            .is_some_and(|tab| tab.crashed_url.is_some());
         let page = div()
             .absolute()
             .inset_0()
@@ -163,14 +166,16 @@ impl BrowserView {
             .bg(bg_color)
             .cursor(cursor_style)
             .track_focus(&self.viewport_focus)
-            .on_mouse_down(MouseButton::Left, cx.listener(Self::forward_mouse_down))
-            .on_mouse_down(MouseButton::Right, cx.listener(Self::forward_mouse_down))
-            .on_mouse_down(MouseButton::Middle, cx.listener(Self::forward_mouse_down))
-            .on_mouse_up(MouseButton::Left, cx.listener(Self::forward_mouse_up))
-            .on_mouse_up(MouseButton::Right, cx.listener(Self::forward_mouse_up))
-            .on_mouse_up(MouseButton::Middle, cx.listener(Self::forward_mouse_up))
-            .on_mouse_move(cx.listener(Self::forward_mouse_move))
-            .on_scroll(cx.listener(Self::forward_wheel))
+            .when(!crashed, |page| {
+                page.on_mouse_down(MouseButton::Left, cx.listener(Self::forward_mouse_down))
+                    .on_mouse_down(MouseButton::Right, cx.listener(Self::forward_mouse_down))
+                    .on_mouse_down(MouseButton::Middle, cx.listener(Self::forward_mouse_down))
+                    .on_mouse_up(MouseButton::Left, cx.listener(Self::forward_mouse_up))
+                    .on_mouse_up(MouseButton::Right, cx.listener(Self::forward_mouse_up))
+                    .on_mouse_up(MouseButton::Middle, cx.listener(Self::forward_mouse_up))
+                    .on_mouse_move(cx.listener(Self::forward_mouse_move))
+                    .on_scroll(cx.listener(Self::forward_wheel))
+            })
             .child(
                 canvas(
                     |_, _, _| (),
