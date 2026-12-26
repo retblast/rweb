@@ -1,0 +1,190 @@
+use super::BrowserView;
+use crate::{
+    backend::{ViewCommand, ViewId},
+    startpage::NEWTAB_URL,
+};
+use gpui::{AnyElement, Context, Focusable, Window, div, prelude::*};
+use meniscus_core::theme::Tokens;
+use meniscus_ui::{
+    button,
+    icons::{self, IconName},
+    materials, tab,
+};
+
+fn tab_id(id: ViewId) -> String {
+    format!("rweb-tab-{id}")
+}
+
+fn moved_index(index: usize, from: usize, to: usize) -> usize {
+    if index == from {
+        to
+    } else if from < index && index <= to {
+        index - 1
+    } else if to <= index && index < from {
+        index + 1
+    } else {
+        index
+    }
+}
+
+impl BrowserView {
+    fn reorder_tabs(&mut self, dragged: &str, target: &str, cx: &mut Context<Self>) {
+        let index = |id: &str| self.tabs.iter().position(|tab| tab_id(tab.id) == id);
+        let (Some(from), Some(to)) = (index(dragged), index(target)) else {
+            return;
+        };
+        if from == to {
+            return;
+        }
+        let tab = self.tabs.remove(from);
+        self.tabs.insert(to, tab);
+        self.active_tab = moved_index(self.active_tab, from, to);
+        self.split_tab = self.split_tab.map(|index| moved_index(index, from, to));
+        self.persist_data();
+        cx.notify();
+    }
+
+    pub(super) fn cycle_tab(
+        &mut self,
+        previous: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let count = self.tabs.len();
+        if count > 1 {
+            let step = if previous { count - 1 } else { 1 };
+            self.switch_tab((self.active_tab + step) % count, window, cx);
+        }
+    }
+
+    pub(super) fn render_tabs(
+        &self,
+        tokens: &Tokens,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let ink = materials::bar_inks(tokens).0;
+        let mut tools = div().flex().items_center();
+        // The pinned grouped pane has no accessory or middle-click callback.
+        if let Some(active) = self.active_tab_ref().filter(|t| t.is_audible || t.is_muted) {
+            let view_id = active.id;
+            let icon = if active.is_muted {
+                IconName::VolumeX
+            } else {
+                IconName::Volume2
+            };
+            tools = tools.child(button::icon_button(
+                "rweb-tab-mute",
+                "Mute tab",
+                icons::icon(icon, ink),
+                Some(active.is_muted),
+                true,
+                tokens,
+                cx.listener(move |this, _, _, cx| {
+                    if let Some(tab) = this.tabs.iter_mut().find(|t| t.id == view_id)
+                        && this
+                            .engine
+                            .send(ViewCommand::ToggleMute { view_id })
+                            .is_ok()
+                    {
+                        tab.is_muted = !tab.is_muted;
+                        cx.notify();
+                    }
+                }),
+            ));
+        }
+        tools = tools.child(button::icon_button(
+            "rweb-new-tab",
+            "New tab",
+            div().text_sm().text_color(ink).child("+"),
+            None,
+            true,
+            tokens,
+            cx.listener(|this, _, window, cx| {
+                this.create_tab_internal(NEWTAB_URL.to_owned(), false, true, window, cx);
+                window.focus(&this.omnibox.read(cx).focus_handle(cx), cx);
+            }),
+        ));
+
+        let groups = self
+            .tabs
+            .iter()
+            .enumerate()
+            .map(|(index, state)| {
+                let id = tab_id(state.id);
+                let title = state.display_title();
+                let close: tab::TabCloseHandler =
+                    Box::new(cx.listener(move |this, _, window, cx| {
+                        this.close_tab(index, window, cx);
+                        window.focus(&this.viewport_focus, cx);
+                    }));
+                let pane = tab::GroupedTabPane {
+                    id: id.clone().into(),
+                    close_label: format!("Close {title}").into(),
+                    label: title.into(),
+                    icon: Some(if state.is_private {
+                        IconName::AppWindow
+                    } else {
+                        IconName::LayoutDashboard
+                    }),
+                    on_select: Box::new(cx.listener(move |this, _, window, cx| {
+                        this.switch_tab(index, window, cx);
+                        window.focus(&this.viewport_focus, cx);
+                    })),
+                    on_close: (self.tabs.len() > 1).then_some(close),
+                };
+                tab::GroupedTabEntry {
+                    id: id.into(),
+                    panes: vec![pane],
+                    on_close_group: None,
+                    close_group_label: "Close tab".into(),
+                }
+            })
+            .collect();
+        let reorder = cx.weak_entity();
+        let cycle = cx.weak_entity();
+        let owner = cx.entity_id();
+        let strip = tab::GroupedTabStrip::new(
+            "rweb-tab-strip",
+            "Open tabs",
+            groups,
+            tab::TabStyle::from_tokens(tokens),
+        )
+        .active(self.active_tab, 0)
+        .with_width(f32::from(window.viewport_size().width) - 20.)
+        .with_reveal(self.tab_reveal.clone())
+        .with_reveal_change(move |_, cx| cx.notify(owner))
+        .with_reorder(move |from, to, _, cx| {
+            let _ = reorder.update(cx, |this, cx| this.reorder_tabs(from, to, cx));
+        })
+        .with_cycle(move |previous, window, cx| {
+            let _ = cycle.update(cx, |this, cx| this.cycle_tab(previous, window, cx));
+        });
+        tab::tab_strip(
+            "rweb-titlebar",
+            tab::grouped_tabs(strip, tokens, window, cx),
+            Some(tools.into_any_element()),
+            |_, window, _| window.start_window_move(),
+        )
+        .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_ui_tabs_reorder_preserves_active_and_split_views() {
+        for from in 0..5 {
+            for to in 0..5 {
+                let mut ids = vec![0, 1, 2, 3, 4];
+                let moved = ids.remove(from);
+                ids.insert(to, moved);
+                for original in 0..5 {
+                    assert_eq!(ids[moved_index(original, from, to)], original);
+                }
+            }
+        }
+    }
+}
