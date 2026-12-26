@@ -9,14 +9,13 @@ use gpui::{
     ClipboardItem, Context, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
     Render, RenderImage, Window, div, prelude::*,
 };
-use image::{Frame, RgbaImage};
+use image::RgbaImage;
 use meniscus_core::theme::Tokens;
 use meniscus_ui::{
     compositor, controls, tab,
     text_input::{InputEvent, InputState},
     toast::ToastData,
 };
-use smallvec::smallvec;
 use std::{
     cell::Cell,
     rc::Rc,
@@ -256,14 +255,25 @@ impl BrowserView {
 
         let rx = engine.events();
         let weak = cx.weak_entity();
+        let executor = cx.background_executor().clone();
         cx.spawn(async move |_, cx| {
             while let Ok(event) = rx.recv().await {
-                let keep = weak
-                    .update(cx, |this, cx| {
-                        this.handle_engine_event(event, cx);
+                // Await conversion here to preserve frame order without running
+                // the pixel conversion on the GPUI thread.
+                let result = if let ViewEvent::Frame { view_id, frame } = event {
+                    let image = executor
+                        .spawn(async move { build_render_image(frame) })
+                        .await;
+                    weak.update(cx, |this, cx| {
+                        if let Some(tab) = this.tabs.iter_mut().find(|t| t.id == view_id) {
+                            tab.frame = image;
+                            cx.notify();
+                        }
                     })
-                    .is_ok();
-                if !keep {
+                } else {
+                    weak.update(cx, |this, cx| this.handle_engine_event(event, cx))
+                };
+                if result.is_err() {
                     break;
                 }
             }
@@ -538,12 +548,8 @@ impl BrowserView {
 
     fn handle_engine_event(&mut self, event: ViewEvent, cx: &mut Context<Self>) {
         match event {
-            ViewEvent::Frame { view_id, frame } => {
-                if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == view_id) {
-                    tab.frame = build_render_image(frame);
-                    cx.notify();
-                }
-            }
+            // The receive loop handles page frames on the background executor.
+            ViewEvent::Frame { .. } => {}
             ViewEvent::TitleChanged { view_id, title } => {
                 let is_active = self.active_tab_ref().is_some_and(|t| t.id == view_id);
                 if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == view_id) {
@@ -754,7 +760,8 @@ impl Render for BrowserView {
 
 fn build_render_image(frame: FrameBuffer) -> Option<Arc<RenderImage>> {
     let rgba = RgbaImage::from_raw(frame.width, frame.height, frame.rgba)?;
-    Some(Arc::new(RenderImage::new(smallvec![Frame::new(rgba)])))
+    let frame = gpui::ImageFrame::from_rgba(rgba, Duration::ZERO).ok()?;
+    Some(Arc::new(RenderImage::from_frames([frame])))
 }
 
 pub(super) fn truncate_label(text: &str, max_chars: usize) -> String {
@@ -784,5 +791,24 @@ fn save_queue(store: DataStore) -> Option<async_channel::Sender<BrowserData>> {
             log::warn!("failed to start persistence worker: {err}");
             None
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_ui_browser_view_converts_rgba_to_gpui_bgra() {
+        let frame = FrameBuffer {
+            width: 2,
+            height: 1,
+            rgba: vec![53, 132, 228, 255, 240, 128, 16, 64],
+        };
+        let image = build_render_image(frame);
+        assert_eq!(
+            image.as_ref().and_then(|image| image.as_bytes(0)),
+            Some([228, 132, 53, 255, 16, 128, 240, 64].as_slice())
+        );
     }
 }
