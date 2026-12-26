@@ -64,9 +64,25 @@ impl BrowserView {
         panel_content: AnyElement,
     ) -> AnyElement {
         let strip = self.build_tab_strip(tokens, window, cx);
+        // Workaround: FolderTabsElement lays out its panel at intrinsic
+        // height (no flex-grow), so the viewport collapses. Size the panel
+        // explicitly from the window minus window padding, the gap, the
+        // toolbar, and the tab strip (tab height + panel_radius overlap).
+        let panel_height = (f32::from(window.viewport_size().height)
+            - 2. * WINDOW_INSET
+            - 8.
+            - (2. * CHROME_INSET + 34.))
+            - (tokens.controls.target + tokens.radii.container).max(1.);
+        let panel = div()
+            .flex()
+            .flex_col()
+            .w_full()
+            .h(px(panel_height))
+            .child(panel_content)
+            .into_any_element();
         let folder = tab::grouped_tabs_folder(
             strip,
-            panel_content,
+            panel,
             |_, window, _| window.start_window_move(),
             tokens,
             window,

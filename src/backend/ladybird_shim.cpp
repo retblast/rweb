@@ -20,6 +20,7 @@
 #include <LibWebCommon/UIEvents/KeyCode.h>
 #include <LibWebCommon/UIEvents/MouseButton.h>
 #include <LibWebView/Application.h>
+#include <LibWebView/Options.h>
 #include <LibWebView/HeadlessWebView.h>
 #include <LibWebView/Menu.h>
 
@@ -98,6 +99,17 @@ public:
 protected:
     bool should_coordinate_browser_process() const override { return false; }
     bool should_use_os_geolocation() const override { return false; }
+
+    void create_platform_options(WebView::BrowserOptions& browser_options, WebView::RequestServerOptions&, WebView::WebContentOptions&) override
+    {
+        // Sandboxed helper processes (Compositor, WebContent, ...) get a
+        // scrubbed environment, so the Vulkan loader cannot find the ICD's
+        // transitive deps (e.g. libX11-xcb) and vkCreateInstance fails with
+        // VK_ERROR_INCOMPATIBLE_DRIVER. rweb runs on the user's own desktop
+        // under rcomp; keep helper processes unsandboxed so they inherit
+        // LD_LIBRARY_PATH / VK_ICD_FILENAMES like the UI process does.
+        browser_options.disable_sandbox = WebView::DisableSandbox::Yes;
+    }
 
 private:
     explicit RwebApplication(ByteString ladybird_binary_path)
