@@ -12,7 +12,7 @@ use meniscus_ui::{
 
 impl BrowserView {
     pub(super) fn render_chrome(
-        &self,
+        &mut self,
         tokens: &Tokens,
         window: &Window,
         cx: &mut Context<Self>,

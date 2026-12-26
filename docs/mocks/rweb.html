@@ -3,8 +3,12 @@
   rweb HTML reference mock
   Target Meniscus revision: d42d01e632f34ecb096385571f8589d39bf1b71f
   Viewports: 720x640, 1280x820, 1920x1080 at 1x. Interface font: system-ui.
-  Fixture: one loaded New Tab with empty bookmarks and history. The offline
-  web frame uses the native start page in src/startpage.rs.
+  Fixture: one loaded New Tab, no bookmarks and one about:srcdoc history entry.
+  Meniscus gaps at this revision: grouped panes accept IconName only. Live
+  favicons and spinners need an element slot. Mute uses a separate toolbar
+  control until panes support accessories. Middle-click close needs a callback.
+  Glyphs for new tab, reload, bookmark and find navigation await meniscus#28.
+  The offline web frame uses the native start page in src/startpage.rs.
   Query flags: solid, contrast, reduced-motion, switcher, drawer, drawer=history,
   find, hover, toast, loading, tabs=2. Combine flags with &.
 -->
@@ -37,6 +41,7 @@
     #rweb-shell { display: flex; flex-direction: column; height: 100%; }
     #rweb-chrome {
       position: relative;
+      backdrop-filter: blur(22px);
       padding: 8px 10px;
       gap: 6px;
       border-width: 0 0 1px;
@@ -49,7 +54,7 @@
       backdrop-filter: blur(22px);
     }
     body.solid .frost, body.solid .mn-toast { background: var(--mn-fallback-frost); backdrop-filter: none; }
-    body.solid #rweb-chrome { background: var(--mn-fallback-glass); }
+    body.solid #rweb-chrome { background: var(--mn-fallback-glass); backdrop-filter: none; }
     body.solid .mn-well { background: var(--mn-fallback-utility); }
     #rweb-tab-strip, #rweb-toolbar { display: flex; align-items: center; gap: 4px; min-width: 0; }
     #rweb-tab-strip { justify-content: space-between; }
@@ -105,7 +110,7 @@
 </head>
 <body>
   <div id="rweb-shell">
-    <header class="frost mn-card" id="rweb-chrome">
+    <header class="mn-card" id="rweb-chrome">
       <nav id="rweb-tab-strip" aria-label="Tabs">
         <div class="mn-tab-group" role="tablist" aria-label="Open tabs">
           <div class="mn-tab" id="grouped-tab-rweb-tab-1" aria-selected="true" role="presentation">
@@ -278,14 +283,14 @@
         <span class="mn-pebble circle optical face"><span class="icon" aria-hidden="true" style="--glyph: url(../../../meniscus/ui/assets/icons/info.svg)"></span></span>
         <span class="mn-widget-meta">https://ladybird.org</span>
       </div>
-      <section class="overlay frost mn-card " id="rweb-find-bar" aria-label="Find in page" hidden>
+      <section class="overlay frost mn-card" id="rweb-find-bar" aria-label="Find in page" hidden>
         <label class="mn-sea-field" id="rweb-find-input"><input type="text" placeholder="Find in page" aria-label="Find in page"></label>
         <span class="mn-widget-meta" id="rweb-find-count"></span>
         <button class="mn-pebble optical circle" id="rweb-find-prev" type="button" aria-label="Previous match"><span class="face">▲</span></button>
         <button class="mn-pebble optical circle" id="rweb-find-next" type="button" aria-label="Next match"><span class="face">▼</span></button>
         <button class="mn-pebble optical circle" id="rweb-find-close" type="button" aria-label="Close find bar"><span class="face"><span class="icon" aria-hidden="true" style="--glyph: url(../../../meniscus/ui/assets/icons/x.svg)"></span></span></button>
       </section>
-      <section class="overlay frost mn-card " id="rweb-drawer" aria-label="Library" hidden>
+      <section class="overlay frost mn-card" id="rweb-drawer" aria-label="Library" hidden>
         <div class="drawer-line">
           <div class="mn-tabs" id="rweb-library-segmented" role="group" aria-label="Library sections">
             <button class="mn-pebble optical" id="rweb-drawer-bookmarks" type="button" aria-pressed="true"><span class="face">Bookmarks</span></button>
@@ -298,24 +303,34 @@
             <label for="rweb-zoom-slider">Zoom</label>
             <output id="rweb-zoom-value" for="rweb-zoom-slider">100%</output>
           </div>
-          <input id="rweb-zoom-slider" type="range" min="50" max="300" step="1" value="100" aria-valuetext="100%">
+          <input id="rweb-zoom-slider" type="range" min="50" max="300" step="2.5" value="100" aria-valuetext="100%">
         </div>
         <div class="drawer-line">
           <button class="mn-toggle" id="rweb-toggle-bm-bar" type="button" role="switch" aria-checked="false">Bookmarks bar</button>
           <button class="mn-pebble optical" id="rweb-new-private-btn" type="button"><span class="face">Private tab</span></button>
         </div>
         <label class="mn-sea-field" id="rweb-library-filter"><input type="text" placeholder="Filter library..." aria-label="Filter library..."></label>
-        <p id="rweb-library-empty">No bookmarks.</p>
+        <div id="rweb-library-list">
+          <p id="rweb-library-empty">No bookmarks.</p>
+          <div id="history-entries" hidden>
+            <button type="button" class="mn-row" id="rweb-clear-history">Clear all history</button>
+            <div class="drawer-line">
+              <button type="button" class="mn-row" id="rweb-hist-0">New Tab — rweb</button>
+              <button type="button" class="mn-pebble optical circle" id="rweb-hist-del-0" aria-label="Delete history entry"><span class="face">×</span></button>
+            </div>
+          </div>
+        </div>
       </section>
       <section class="overlay frost mn-card" id="rweb-palette" aria-label="Quick switcher" hidden>
         <label class="mn-sea-field" id="rweb-palette-input"><input type="text" placeholder="Jump to tab, bookmark, history, or command..." aria-label="Jump to tab, bookmark, history, or command..."></label>
-        <div class="palette-list">
-          <button class="mn-row" id="rweb-palette-item-0" type="button">New Tab — rweb<span class="badge">TAB</span></button>
-          <button class="mn-row" id="rweb-palette-item-1" type="button">New Tab<span class="badge">CMD</span></button>
-          <button class="mn-row" id="rweb-palette-item-2" type="button">New Private Tab<span class="badge">CMD</span></button>
-          <button class="mn-row" id="rweb-palette-item-3" type="button">Toggle Split View<span class="badge">CMD</span></button>
-          <button class="mn-row" id="rweb-palette-item-4" type="button">Toggle Bookmarks Bar<span class="badge">CMD</span></button>
-          <button class="mn-row" id="rweb-palette-item-5" type="button">Clear History<span class="badge">CMD</span></button>
+        <div class="palette-list" id="rweb-palette-list">
+          <button class="mn-row" id="rweb-palette-item-0" aria-selected="true" type="button">New Tab — rweb<span class="badge">TAB</span></button>
+          <button class="mn-row" id="rweb-palette-item-1" type="button">New Tab — rweb<span class="badge">HISTORY</span></button>
+          <button class="mn-row" id="rweb-palette-item-2" type="button">New Tab<span class="badge">CMD</span></button>
+          <button class="mn-row" id="rweb-palette-item-3" type="button">New Private Tab<span class="badge">CMD</span></button>
+          <button class="mn-row" id="rweb-palette-item-4" type="button">Toggle Split View<span class="badge">CMD</span></button>
+          <button class="mn-row" id="rweb-palette-item-5" type="button">Toggle Bookmarks Bar<span class="badge">CMD</span></button>
+          <button class="mn-row" id="rweb-palette-item-6" type="button">Clear History<span class="badge">CMD</span></button>
         </div>
         <span>Enter: select first &nbsp;|&nbsp; Esc: close</span>
       </section>
@@ -392,18 +407,28 @@
 
     const bookmarks = $("rweb-drawer-bookmarks");
     const history = $("rweb-drawer-history");
+    let hasHistory = true;
     function selectLibrary(showHistory) {
+      $("history-entries").hidden = !showHistory || !hasHistory;
+      $("rweb-library-empty").hidden = showHistory && hasHistory;
       bookmarks.setAttribute("aria-pressed", String(!showHistory));
       history.setAttribute("aria-pressed", String(showHistory));
       $("rweb-library-empty").textContent = showHistory ? "No history." : "No bookmarks.";
+    }
+    for (const button of [$("rweb-clear-history"), $("rweb-hist-del-0")]) {
+      button.addEventListener("click", () => {
+        hasHistory = false;
+        $("rweb-palette-item-1").remove();
+        selectLibrary(true);
+      });
     }
     bookmarks.addEventListener("click", () => selectLibrary(false));
     history.addEventListener("click", () => selectLibrary(true));
     selectLibrary(params.get("drawer") === "history");
 
     $("rweb-zoom-slider").addEventListener("input", ({ target }) => {
-      $("rweb-zoom-value").value = target.value + "%";
-      target.setAttribute("aria-valuetext", target.value + "%");
+      $("rweb-zoom-value").value = Math.round(target.valueAsNumber) + "%";
+      target.setAttribute("aria-valuetext", Math.round(target.valueAsNumber) + "%");
     });
     for (const [id, attribute] of [["rweb-toggle-bm-bar", "aria-checked"], ["rweb-bookmark-btn", "aria-pressed"]]) {
       $(id).addEventListener("click", ({ currentTarget }) => {
@@ -417,10 +442,24 @@
     const paletteRows = [...document.querySelectorAll(".palette-list .mn-row")];
     paletteInput.addEventListener("input", () => {
       const needle = paletteInput.value.trim().toLowerCase();
-      for (const row of paletteRows) row.hidden = !row.textContent.toLowerCase().includes(needle);
+      let selected = false;
+      for (const row of paletteRows) {
+        row.hidden = !row.isConnected || !row.textContent.toLowerCase().includes(needle);
+        row.setAttribute("aria-selected", String(!row.hidden && !selected));
+        selected ||= !row.hidden;
+      }
     });
     for (const row of paletteRows) row.addEventListener("click", () => setPanel(panels[0], false, true));
     document.addEventListener("keydown", (event) => {
+      if (event.ctrlKey) {
+        const key = event.key.toLowerCase();
+        const panel = key === "k" || (event.shiftKey && key === "a") ? panels[0]
+          : key === "h" ? panels[2] : key === "f" ? panels[1] : null;
+        if (panel) {
+          event.preventDefault();
+          setPanel(panel, panel === panels[1] || panel[0].hidden, true);
+        }
+      }
       if (event.key === "Escape") {
         const panel = panels.find(([surface]) => !surface.hidden);
         if (panel) setPanel(panel, false, true);
