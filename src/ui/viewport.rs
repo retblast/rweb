@@ -25,9 +25,12 @@ impl BrowserView {
     ) -> AnyElement {
         let origin_cell = self.viewport_origin.clone();
         let size_cell = self.viewport_size.clone();
+        let smooth_resize = self.smooth_resize.clone();
+        let last_sent_size = self.last_sent_size.clone();
+        let last_sent_dpr = self.last_sent_dpr.clone();
         let engine = self.engine.clone();
         let active_id = self.active_tab_ref().map(|t| t.id);
-        let last_sent = self.last_sent_size;
+        let reduced_motion = tokens.preferences().reduced_motion;
         let bg = self.active_tab_ref().map_or([15, 22, 28], |t| t.bg_rgb);
         let bg_color = gpui::rgba(
             (u32::from(bg[0]) << 24) | (u32::from(bg[1]) << 16) | (u32::from(bg[2]) << 8) | 0xff,
@@ -194,15 +197,29 @@ impl BrowserView {
                         let w = (f32::from(bounds.size.width) * dpr).round().max(1.0) as u32;
                         let h = (f32::from(bounds.size.height) * dpr).round().max(1.0) as u32;
                         size_cell.set((w, h));
-                        if let Some(view_id) = active_id
-                            && (w, h) != last_sent
-                        {
-                            let _ = engine.send(ViewCommand::Resize {
-                                view_id,
-                                width: w,
-                                height: h,
-                                dpr: f64::from(dpr),
-                            });
+                        let now = std::time::Instant::now();
+                        let mut tracker = smooth_resize.get();
+                        tracker.resize_to(bounds, now, reduced_motion);
+                        let _ = tracker.tick(now);
+                        smooth_resize.set(tracker);
+                        if tracker.is_animating() {
+                            window.request_animation_frame();
+                        } else if let Some(settled) = tracker.settled_size() {
+                            let sw = (f32::from(settled.width) * dpr).round().max(1.0) as u32;
+                            let sh = (f32::from(settled.height) * dpr).round().max(1.0) as u32;
+                            let dpr_changed = (dpr - last_sent_dpr.get()).abs() > f32::EPSILON;
+                            if let Some(view_id) = active_id
+                                && ((sw, sh) != last_sent_size.get() || dpr_changed)
+                            {
+                                let _ = engine.send(ViewCommand::Resize {
+                                    view_id,
+                                    width: sw,
+                                    height: sh,
+                                    dpr: f64::from(dpr),
+                                });
+                                last_sent_size.set((sw, sh));
+                                last_sent_dpr.set(dpr);
+                            }
                         }
                     },
                 )

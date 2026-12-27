@@ -119,7 +119,9 @@ pub struct BrowserView {
     pub(super) viewport_focus: FocusHandle,
     pub(super) viewport_origin: Rc<Cell<(f32, f32)>>,
     pub(super) viewport_size: Rc<Cell<(u32, u32)>>,
-    pub(super) last_sent_size: (u32, u32),
+    pub(super) last_sent_size: Rc<Cell<(u32, u32)>>,
+    pub(super) last_sent_dpr: Rc<Cell<f32>>,
+    pub(super) smooth_resize: Rc<Cell<meniscus_ui::smooth_resize::SmoothResize>>,
     pub(super) find_open: bool,
     pub(super) find_status: String,
     pub(super) drawer_open: bool,
@@ -199,7 +201,9 @@ impl BrowserView {
             viewport_focus: cx.focus_handle(),
             viewport_origin: Rc::new(Cell::new((0., 116.))),
             viewport_size: Rc::new(Cell::new((1256, 680))),
-            last_sent_size: (1256, 680),
+            last_sent_size: Rc::new(Cell::new((1256, 680))),
+            last_sent_dpr: Rc::new(Cell::new(1.0)),
+            smooth_resize: Rc::new(Cell::new(meniscus_ui::smooth_resize::SmoothResize::default())),
             find_open: false,
             find_status: String::new(),
             drawer_open: false,
@@ -785,7 +789,7 @@ impl Render for BrowserView {
 
         let tokens = self.tokens(window, cx);
         compositor::configure_window(window, &tokens, true);
-        self.last_sent_size = self.viewport_size.get();
+        // last_sent_size updates only when ViewCommand::Resize is sent.
 
         let toolbar = self.render_toolbar(&tokens, window, cx);
         let viewport = self.render_viewport(&tokens, window, cx);
