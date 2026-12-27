@@ -67,9 +67,8 @@ impl BrowserView {
         let panel = div()
             .flex()
             .flex_col()
-            .flex_1()
+            .size_full()
             .min_h_0()
-            .w_full()
             .child(panel_content)
             .into_any_element();
         let folder = tab::grouped_tabs_folder(
@@ -80,7 +79,7 @@ impl BrowserView {
             window,
             cx,
         );
-        div().flex_1().min_h_0().child(folder).into_any_element()
+        folder.into_any_element()
     }
 
     fn build_tab_strip(
