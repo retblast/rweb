@@ -49,8 +49,10 @@ impl BrowserView {
             CursorKind::ResizeVertical => CursorStyle::ResizeUpDown,
         };
 
-        let frame_content =
-            if let Some(failed) = self.active_tab_ref().and_then(|t| t.crashed_url.clone()) {
+        let crash_card = self
+            .active_tab_ref()
+            .and_then(|t| t.crashed_url.clone())
+            .map(|failed| {
                 let (_, ink, muted) = materials::frost_palette(tokens);
                 let recovery = div()
                     .size_full()
@@ -95,11 +97,49 @@ impl BrowserView {
                             )),
                         tokens,
                     ));
-                compositor::overlay_layer(window, recovery).into_any_element()
-            } else {
-                let primary = self
-                    .active_tab_ref()
-                    .and_then(|t| t.frame.clone())
+                recovery.into_any_element()
+            });
+
+        let frame_content = if crash_card.is_some() {
+            div()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_sm()
+                .text_color(materials::frost_palette(tokens).2)
+                .child("Tab crashed")
+                .into_any_element()
+        } else {
+            let primary = self
+                .active_tab_ref()
+                .and_then(|t| t.frame.clone())
+                .map(|frame| {
+                    img(frame)
+                        .rounded(px(tokens.radii.container))
+                        .size_full()
+                        .object_fit(gpui::ObjectFit::Contain)
+                        .into_any_element()
+                })
+                .unwrap_or_else(|| {
+                    let (_, _, muted) = materials::frost_palette(tokens);
+                    div()
+                        .size_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_sm()
+                        .text_color(muted)
+                        .child("Starting Ladybird LibWeb...")
+                        .into_any_element()
+                });
+
+            if let Some(split_idx) = self.split_tab
+                && let Some(secondary_tab) = self.tabs.get(split_idx)
+            {
+                let secondary = secondary_tab
+                    .frame
+                    .clone()
                     .map(|frame| {
                         img(frame)
                             .rounded(px(tokens.radii.container))
@@ -114,55 +154,29 @@ impl BrowserView {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .text_sm()
+                            .text_xs()
                             .text_color(muted)
-                            .child("Starting Ladybird LibWeb...")
+                            .child("Loading split tab...")
                             .into_any_element()
                     });
-
-                if let Some(split_idx) = self.split_tab
-                    && let Some(secondary_tab) = self.tabs.get(split_idx)
-                {
-                    let secondary = secondary_tab
-                        .frame
-                        .clone()
-                        .map(|frame| {
-                            img(frame)
-                                .rounded(px(tokens.radii.container))
-                                .size_full()
-                                .object_fit(gpui::ObjectFit::Contain)
-                                .into_any_element()
-                        })
-                        .unwrap_or_else(|| {
-                            let (_, _, muted) = materials::frost_palette(tokens);
-                            div()
-                                .size_full()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .text_xs()
-                                .text_color(muted)
-                                .child("Loading split tab...")
-                                .into_any_element()
-                        });
-                    div()
-                        .size_full()
-                        .flex()
-                        .gap(px(6.))
-                        .child(div().flex_1().h_full().overflow_hidden().child(primary))
-                        .child(
-                            div()
-                                .flex_1()
-                                .h_full()
-                                .overflow_hidden()
-                                .rounded(px(tokens.radii.container))
-                                .child(secondary),
-                        )
-                        .into_any_element()
-                } else {
-                    primary
-                }
-            };
+                div()
+                    .size_full()
+                    .flex()
+                    .gap(px(6.))
+                    .child(div().flex_1().h_full().overflow_hidden().child(primary))
+                    .child(
+                        div()
+                            .flex_1()
+                            .h_full()
+                            .overflow_hidden()
+                            .rounded(px(tokens.radii.container))
+                            .child(secondary),
+                    )
+                    .into_any_element()
+            } else {
+                primary
+            }
+        };
 
         let crashed = self
             .active_tab_ref()
@@ -295,6 +309,13 @@ impl BrowserView {
                 ),
             );
         }
+
+        // Crash card last: above drawer, toast, and palette.
+        let overlays = if let Some(card) = crash_card {
+            overlays.child(card)
+        } else {
+            overlays
+        };
 
         container
             .child(compositor::overlay_layer(window, overlays))

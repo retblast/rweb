@@ -152,6 +152,8 @@ impl BrowserView {
                 .id("rweb-library-list")
                 .flex_1()
                 .min_h_0()
+                .rounded(px(tokens.radii.container))
+                .overflow_hidden()
                 .overflow_y_scroll(),
             &self.drawer_scroll,
             tokens,
