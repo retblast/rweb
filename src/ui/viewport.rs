@@ -59,6 +59,7 @@ impl BrowserView {
                     .flex()
                     .items_center()
                     .justify_center()
+                    .occlude()
                     .child(panel::frost_panel(
                         "rweb-crash-card",
                         1.,
