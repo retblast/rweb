@@ -203,7 +203,9 @@ impl BrowserView {
             viewport_size: Rc::new(Cell::new((1256, 680))),
             last_sent_size: Rc::new(Cell::new((1256, 680))),
             last_sent_dpr: Rc::new(Cell::new(1.0)),
-            smooth_resize: Rc::new(Cell::new(meniscus_ui::smooth_resize::SmoothResize::default())),
+            smooth_resize: Rc::new(Cell::new(
+                meniscus_ui::smooth_resize::SmoothResize::default(),
+            )),
             find_open: false,
             find_status: String::new(),
             drawer_open: false,
