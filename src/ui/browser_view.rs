@@ -131,6 +131,7 @@ pub struct BrowserView {
     pub(super) context_menu_pos: Option<(f32, f32)>,
     pending_window_title: Option<String>,
     pub(super) toast: Option<ToastBanner>,
+    _snapshot_ipc: Option<gpui::UiSnapshotIpcHandle>,
 }
 
 impl Focusable for BrowserView {
@@ -148,6 +149,26 @@ impl BrowserView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let snapshot_ipc = match std::env::var("GPUI_UI_SNAPSHOT_SOCKET")
+            .ok()
+            .filter(|path| !path.is_empty())
+        {
+            Some(path) => {
+                window.set_ui_snapshot_enabled(true);
+                match window.start_ui_snapshot_socket(path, cx) {
+                    Ok(handle) => {
+                        log::info!("UI snapshot socket started");
+                        Some(handle)
+                    }
+                    Err(err) => {
+                        log::warn!("failed to start UI snapshot socket: {err}");
+                        None
+                    }
+                }
+            }
+            None => None,
+        };
+
         let omnibox = cx.new(|cx| {
             let mut input = InputState::new(window, cx).default_value(NEWTAB_URL);
             input.set_placeholder("Search or enter address", window, cx);
@@ -218,6 +239,7 @@ impl BrowserView {
             context_menu_pos: None,
             pending_window_title: None,
             toast: None,
+            _snapshot_ipc: snapshot_ipc,
         };
 
         for url in urls {
