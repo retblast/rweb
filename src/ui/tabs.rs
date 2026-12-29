@@ -183,25 +183,37 @@ impl BrowserView {
         let reorder = cx.weak_entity();
         let cycle = cx.weak_entity();
         let owner = cx.entity_id();
-        tab::GroupedTabStrip::new(
-            "rweb-tab-strip",
-            "Open tabs",
-            groups,
-            tab::TabStyle::from_tokens(tokens),
-        )
-        .active(self.active_tab, 0)
-        .with_width(
-            f32::from(window.viewport_size().width) - 2. * (WINDOW_INSET + CHROME_INSET + 1.),
-        )
-        .with_reveal(self.tab_reveal.clone())
-        .with_reveal_change(move |_, cx| cx.notify(owner))
-        .with_reorder(move |from, to, _, cx| {
-            let _ = reorder.update(cx, |this, cx| this.reorder_tabs(from, to, cx));
-        })
-        .with_cycle(move |previous, window, cx| {
-            let _ = cycle.update(cx, |this, cx| this.cycle_tab(previous, window, cx));
-        })
-        .with_trailing(tools)
+        // Blend the active ear face softly toward the active page's
+        // background so the ear reads as part of the page. The panel
+        // keeps its own radius and clipping in the library; only the
+        // ear face colour changes here. `TabStyle` has no
+        // `with_selected_face` constructor at the pinned revision, so
+        // set the public `selected_face` field directly.
+        let mut tab_style = tab::TabStyle::from_tokens(tokens);
+        if let Some(active) = self.active_tab_ref() {
+            tab_style.selected_face = tab_style.selected_face.mix(
+                meniscus_core::theme::Color::from_rgb(
+                    active.bg_rgb[0],
+                    active.bg_rgb[1],
+                    active.bg_rgb[2],
+                ),
+                0.35,
+            );
+        }
+        tab::GroupedTabStrip::new("rweb-tab-strip", "Open tabs", groups, tab_style)
+            .active(self.active_tab, 0)
+            .with_width(
+                f32::from(window.viewport_size().width) - 2. * (WINDOW_INSET + CHROME_INSET + 1.),
+            )
+            .with_reveal(self.tab_reveal.clone())
+            .with_reveal_change(move |_, cx| cx.notify(owner))
+            .with_reorder(move |from, to, _, cx| {
+                let _ = reorder.update(cx, |this, cx| this.reorder_tabs(from, to, cx));
+            })
+            .with_cycle(move |previous, window, cx| {
+                let _ = cycle.update(cx, |this, cx| this.cycle_tab(previous, window, cx));
+            })
+            .with_trailing(tools)
     }
 }
 

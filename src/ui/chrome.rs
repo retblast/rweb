@@ -67,7 +67,13 @@ impl BrowserView {
             .px(px(8.))
             .h(px(34.))
             .child(lock_btn)
-            .child(div().flex_1().min_w_0().child(Input::new(&self.omnibox)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .child(Input::new(&self.omnibox)),
+            )
             .child(bookmark_inline);
 
         let reload_icon = icons::sized_icon(
