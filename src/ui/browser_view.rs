@@ -199,10 +199,13 @@ impl BrowserView {
             palette_actions: Default::default(),
             pressed_keys: Default::default(),
             viewport_focus: cx.focus_handle(),
-            viewport_origin: Rc::new(Cell::new((0., 116.))),
-            viewport_size: Rc::new(Cell::new((1256, 680))),
-            last_sent_size: Rc::new(Cell::new((1256, 680))),
-            last_sent_dpr: Rc::new(Cell::new(1.0)),
+            // Sentinels: no bounds have been measured or sent yet. The
+            // first canvas paint must always send a Resize, even when the
+            // measured size happens to match a guessed default.
+            viewport_origin: Rc::new(Cell::new((0., 0.))),
+            viewport_size: Rc::new(Cell::new((0, 0))),
+            last_sent_size: Rc::new(Cell::new((0, 0))),
+            last_sent_dpr: Rc::new(Cell::new(0.)),
             smooth_resize: Rc::new(Cell::new(
                 meniscus_ui::smooth_resize::SmoothResize::default(),
             )),

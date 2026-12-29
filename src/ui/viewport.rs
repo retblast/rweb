@@ -117,9 +117,11 @@ impl BrowserView {
                 .and_then(|t| t.frame.clone())
                 .map(|frame| {
                     img(frame)
+                        .absolute()
+                        .inset_0()
                         .rounded(px(tokens.radii.container))
                         .size_full()
-                        .object_fit(gpui::ObjectFit::Contain)
+                        .object_fit(gpui::ObjectFit::Fill)
                         .into_any_element()
                 })
                 .unwrap_or_else(|| {
@@ -143,9 +145,10 @@ impl BrowserView {
                     .clone()
                     .map(|frame| {
                         img(frame)
+                            .w_full()
+                            .h_full()
                             .rounded(px(tokens.radii.container))
-                            .size_full()
-                            .object_fit(gpui::ObjectFit::Contain)
+                            .object_fit(gpui::ObjectFit::Fill)
                             .into_any_element()
                     })
                     .unwrap_or_else(|| {
