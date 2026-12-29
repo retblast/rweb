@@ -20,6 +20,7 @@ impl BrowserView {
         tokens: &Tokens,
         _window: &Window,
         cx: &mut Context<Self>,
+        overlays: AnyElement,
     ) -> AnyElement {
         let origin_cell = self.viewport_origin.clone();
         let size_cell = self.viewport_size.clone();
@@ -237,7 +238,7 @@ impl BrowserView {
                             let sw = (f32::from(settled.width) * dpr).round().max(1.0) as u32;
                             let sh = (f32::from(settled.height) * dpr).round().max(1.0) as u32;
                             let (pane_w, pane_h) = if split_id.is_some() {
-                                (sw / 2, sh)
+                                (split_pane_width(sw, dpr), sh)
                             } else {
                                 (sw, sh)
                             };
@@ -286,6 +287,10 @@ impl BrowserView {
         if let Some(card) = crash_card {
             container = container.child(card);
         }
+        // Overlays anchor to this viewport container, not to the padded
+        // window content, so their offsets are page-relative and cannot
+        // drift into the toolbar or shift by WINDOW_INSET.
+        container = container.child(overlays);
         container.into_any_element()
     }
 
@@ -341,10 +346,12 @@ impl BrowserView {
                                 |_, _| {},
                                 |_, _, _| {},
                                 move |_, cx| {
-                                    let _ = weak.update(cx, |this, cx| {
+                                    if let Err(err) = weak.update(cx, |this, cx| {
                                         this.toast = None;
                                         cx.notify();
-                                    });
+                                    }) {
+                                        log::warn!("toast dismiss failed: {err}");
+                                    }
                                 },
                             )),
                         tokens,
@@ -352,18 +359,33 @@ impl BrowserView {
             );
         }
 
+        overlays.into_any_element()
+    }
+
+    /// Window-level palette layer (backdrop covers toolbar + page).
+    /// Kept separate from the viewport overlays in render_overlays.
+    pub(super) fn render_palette_layer(
+        &self,
+        tokens: &Tokens,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         if self.palette.read(cx).is_open() {
             // Keep backdrop clicks out of the page and other open overlays.
-            overlays = overlays.child(
-                div().absolute().inset_0().occlude().child(
-                    CommandPalette::new("rweb-palette", &self.palette)
-                        .width(640.)
-                        .build(tokens, cx),
-                ),
-            );
+            Some(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .occlude()
+                    .child(
+                        CommandPalette::new("rweb-palette", &self.palette)
+                            .width(640.)
+                            .build(tokens, cx),
+                    )
+                    .into_any_element(),
+            )
+        } else {
+            None
         }
-
-        overlays.into_any_element()
     }
 
     fn page_position(&self, point: gpui::Point<gpui::Pixels>, window: &Window) -> (i32, i32) {
@@ -490,5 +512,31 @@ impl BrowserView {
             precise,
             modifiers: keys::map_modifiers(&event.modifiers),
         });
+    }
+}
+
+/// Device-pixel width of one split pane. The 6 logical px gap between
+/// panes is converted to device px at the current scale factor first,
+/// so `2 * pane + gap_device <= sw` at any DPR (an odd remainder stays
+/// unused on the right instead of widening a pane over the gap).
+fn split_pane_width(sw: u32, dpr: f32) -> u32 {
+    let gap = (6. * dpr).round().max(1.0) as u32;
+    sw.saturating_sub(gap) / 2
+}
+
+#[cfg(test)]
+mod split_tests {
+    use super::split_pane_width;
+
+    #[test]
+    fn split_pane_width_subtracts_scaled_gap() {
+        // 1000 device px at DPR 1: (1000 - 6) / 2 = 497, not 500.
+        assert_eq!(split_pane_width(1000, 1.0), 497);
+        // DPR 2: 6 logical px = 12 device px.
+        assert_eq!(split_pane_width(2000, 2.0), 994);
+        // Odd widths keep both panes equal and inside the gap.
+        assert_eq!(split_pane_width(999, 1.0), 496);
+        assert_eq!(split_pane_width(6, 1.0), 0);
+        assert_eq!(split_pane_width(0, 1.0), 0);
     }
 }

@@ -171,10 +171,12 @@ impl BrowserView {
             items.push(
                 SimpleMenuItem::action("rweb-ctx-open-tab", "Open link in new tab").on_click(
                     move |_, window, cx| {
-                        let _ = weak_item.update(cx, |this, cx| {
+                        if let Err(err) = weak_item.update(cx, |this, cx| {
                             this.context_menu_pos = None;
                             this.create_tab_internal(link.clone(), false, false, window, cx);
-                        });
+                        }) {
+                            log::warn!("context menu action failed: {err}");
+                        }
                     },
                 ),
             );
@@ -184,7 +186,7 @@ impl BrowserView {
             SimpleMenuItem::action("rweb-ctx-reload", "Reload")
                 .aria_keyshortcuts("Control+R")
                 .on_click(move |_, _, cx| {
-                    let _ = weak_item.update(cx, |this, cx| {
+                    if let Err(err) = weak_item.update(cx, |this, cx| {
                         this.context_menu_pos = None;
                         if let Some(tab) = this.active_tab_ref() {
                             let _ = this.engine.send(ViewCommand::Reload {
@@ -193,20 +195,24 @@ impl BrowserView {
                             });
                         }
                         cx.notify();
-                    });
+                    }) {
+                        log::warn!("context menu reload failed: {err}");
+                    }
                 }),
         );
         let weak_item = weak.clone();
         items.push(
             SimpleMenuItem::action("rweb-ctx-copy-url", "Copy page URL").on_click(
                 move |_, _, cx| {
-                    let _ = weak_item.update(cx, |this, cx| {
+                    if let Err(err) = weak_item.update(cx, |this, cx| {
                         this.context_menu_pos = None;
                         if let Some(tab) = this.active_tab_ref() {
                             cx.write_to_clipboard(ClipboardItem::new_string(tab.url.clone()));
                             this.show_toast("Copied", "Page URL copied to clipboard", cx);
                         }
-                    });
+                    }) {
+                        log::warn!("context menu copy failed: {err}");
+                    }
                 },
             ),
         );
@@ -216,10 +222,12 @@ impl BrowserView {
                 .aria_keyshortcuts("Control+\\")
                 .selected(self.split_tab.is_some())
                 .on_click(move |_, _, cx| {
-                    let _ = weak_item.update(cx, |this, cx| {
+                    if let Err(err) = weak_item.update(cx, |this, cx| {
                         this.context_menu_pos = None;
                         this.toggle_split_view(cx);
-                    });
+                    }) {
+                        log::warn!("context menu split toggle failed: {err}");
+                    }
                 }),
         );
         let (w, h) = self.viewport_size.get();

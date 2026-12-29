@@ -411,14 +411,16 @@ impl BrowserView {
         let executor = cx.background_executor().clone();
         cx.spawn(async move |_, cx| {
             executor.timer(Duration::from_millis(3100)).await;
-            let _ = weak.update(cx, |this, cx| {
+            if let Err(err) = weak.update(cx, |this, cx| {
                 if let Some(banner) = &this.toast
                     && Instant::now() >= banner.expires_at
                 {
                     this.toast = None;
                     cx.notify();
                 }
-            });
+            }) {
+                log::warn!("toast expiry update failed: {err}");
+            }
         })
         .detach();
         cx.notify();
@@ -841,6 +843,9 @@ impl Render for BrowserView {
         }
 
         let tokens = self.tokens(window, cx);
+        // set_tokens is a plain field write on the input state and does
+        // not notify, and BrowserView does not observe these inputs, so
+        // calling it from render cannot trigger a notify loop.
         for input in [&self.omnibox, &self.find_input, &self.library_filter] {
             input.update(cx, |state, cx| state.set_tokens(&tokens, cx));
         }
@@ -848,8 +853,21 @@ impl Render for BrowserView {
         // last_sent_size updates only when ViewCommand::Resize is sent.
 
         let toolbar = self.render_toolbar(&tokens, window, cx);
-        let viewport = self.render_viewport(&tokens, window, cx);
-        let overlays = self.render_overlays(&tokens, window, cx);
+        // Viewport overlays are mounted inside render_viewport so their
+        // offsets anchor to the page area, wrapped in overlay_layer so
+        // layer splitting keeps them on the overlay surface. The palette
+        // keeps its own window-level layer so its backdrop covers the
+        // toolbar too.
+        let overlays = div()
+            .absolute()
+            .inset_0()
+            .child(compositor::overlay_layer(
+                window,
+                self.render_overlays(&tokens, window, cx),
+            ))
+            .into_any_element();
+        let viewport = self.render_viewport(&tokens, window, cx, overlays);
+        let palette_layer = self.render_palette_layer(&tokens, cx);
         let content = div()
             .size_full()
             .relative()
@@ -867,12 +885,14 @@ impl Render for BrowserView {
             // Tabs fuse to the viewport below them (ear + sheet), so the
             // page fits the tab content area with matching rounded corners.
             .child(self.render_tabs_folder(&tokens, window, cx, viewport))
-            .child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .child(compositor::overlay_layer(window, overlays)),
-            );
+            .when_some(palette_layer, |this, layer| {
+                this.child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .child(compositor::overlay_layer(window, layer)),
+                )
+            });
         panel::window_shell("rweb-shell", content, &tokens).into_any_element()
     }
 }

@@ -213,10 +213,15 @@ impl BrowserView {
             .with_reveal(self.tab_reveal.clone())
             .with_reveal_change(move |_, cx| cx.notify(owner))
             .with_reorder(move |from, to, _, cx| {
-                let _ = reorder.update(cx, |this, cx| this.reorder_tabs(from, to, cx));
+                if let Err(err) = reorder.update(cx, |this, cx| this.reorder_tabs(from, to, cx)) {
+                    log::warn!("tab reorder failed: {err}");
+                }
             })
             .with_cycle(move |previous, window, cx| {
-                let _ = cycle.update(cx, |this, cx| this.cycle_tab(previous, window, cx));
+                if let Err(err) = cycle.update(cx, |this, cx| this.cycle_tab(previous, window, cx))
+                {
+                    log::warn!("tab cycle failed: {err}");
+                }
             })
             .with_trailing(tools)
     }
