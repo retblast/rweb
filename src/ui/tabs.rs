@@ -186,19 +186,15 @@ impl BrowserView {
         // Blend the active ear face softly toward the active page's
         // background so the ear reads as part of the page. The panel
         // keeps its own radius and clipping in the library; only the
-        // ear face colour changes here. `TabStyle` has no
-        // `with_selected_face` constructor at the pinned revision, so
-        // set the public `selected_face` field directly.
+        // ear face colour changes here.
         let mut tab_style = tab::TabStyle::from_tokens(tokens);
         if let Some(active) = self.active_tab_ref() {
-            tab_style.selected_face = tab_style.selected_face.mix(
-                meniscus_core::theme::Color::from_rgb(
+            tab_style =
+                tab_style.with_embedded_surface_blend(meniscus_core::theme::Color::from_rgb(
                     active.bg_rgb[0],
                     active.bg_rgb[1],
                     active.bg_rgb[2],
-                ),
-                0.35,
-            );
+                ));
         }
         tab::GroupedTabStrip::new("rweb-tab-strip", "Open tabs", groups, tab_style)
             .active(self.active_tab, 0)

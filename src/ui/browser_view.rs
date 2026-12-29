@@ -367,6 +367,7 @@ impl BrowserView {
             summary: title.into(),
             body: body.into(),
             actions: Vec::new(),
+            ..Default::default()
         };
         self.toast = Some(ToastBanner {
             data,
