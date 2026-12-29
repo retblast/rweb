@@ -7,20 +7,18 @@ use gpui::{
 };
 use meniscus_core::theme::Tokens;
 use meniscus_ui::{
-    button, compositor,
+    button,
     icons::{self, IconName},
     materials,
     palette::CommandPalette,
-    panel,
-    toast::toast_card,
-    widget,
+    panel, toast, widget,
 };
 
 impl BrowserView {
     pub(super) fn render_viewport(
         &self,
         tokens: &Tokens,
-        window: &Window,
+        _window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let origin_cell = self.viewport_origin.clone();
@@ -28,6 +26,12 @@ impl BrowserView {
         let smooth_resize = self.smooth_resize.clone();
         let last_sent_size = self.last_sent_size.clone();
         let last_sent_dpr = self.last_sent_dpr.clone();
+        let split_last_sent_size = self.split_last_sent_size.clone();
+        let split_last_sent_dpr = self.split_last_sent_dpr.clone();
+        let split_id = self
+            .split_tab
+            .and_then(|idx| self.tabs.get(idx))
+            .map(|t| t.id);
         let engine = self.engine.clone();
         let active_id = self.active_tab_ref().map(|t| t.id);
         let reduced_motion = tokens.preferences().reduced_motion;
@@ -167,7 +171,14 @@ impl BrowserView {
                     .size_full()
                     .flex()
                     .gap(px(6.))
-                    .child(div().flex_1().h_full().overflow_hidden().child(primary))
+                    .child(
+                        div()
+                            .relative()
+                            .flex_1()
+                            .size_full()
+                            .overflow_hidden()
+                            .child(primary),
+                    )
                     .child(
                         div()
                             .flex_1()
@@ -225,18 +236,36 @@ impl BrowserView {
                         } else if let Some(settled) = tracker.settled_size() {
                             let sw = (f32::from(settled.width) * dpr).round().max(1.0) as u32;
                             let sh = (f32::from(settled.height) * dpr).round().max(1.0) as u32;
+                            let (pane_w, pane_h) = if split_id.is_some() {
+                                (sw / 2, sh)
+                            } else {
+                                (sw, sh)
+                            };
                             let dpr_changed = (dpr - last_sent_dpr.get()).abs() > f32::EPSILON;
                             if let Some(view_id) = active_id
-                                && ((sw, sh) != last_sent_size.get() || dpr_changed)
+                                && ((pane_w, pane_h) != last_sent_size.get() || dpr_changed)
                             {
                                 let _ = engine.send(ViewCommand::Resize {
                                     view_id,
-                                    width: sw,
-                                    height: sh,
+                                    width: pane_w,
+                                    height: pane_h,
                                     dpr: f64::from(dpr),
                                 });
-                                last_sent_size.set((sw, sh));
+                                last_sent_size.set((pane_w, pane_h));
                                 last_sent_dpr.set(dpr);
+                            }
+                            if let Some(view_id) = split_id
+                                && ((pane_w, pane_h) != split_last_sent_size.get()
+                                    || (dpr - split_last_sent_dpr.get()).abs() > f32::EPSILON)
+                            {
+                                let _ = engine.send(ViewCommand::Resize {
+                                    view_id,
+                                    width: pane_w,
+                                    height: pane_h,
+                                    dpr: f64::from(dpr),
+                                });
+                                split_last_sent_size.set((pane_w, pane_h));
+                                split_last_sent_dpr.set(dpr);
                             }
                         }
                     },
@@ -247,14 +276,25 @@ impl BrowserView {
             .child(frame_content);
 
         // Keep page input handlers off the ancestors of floating controls.
-        let container = div()
+        let mut container = div()
             .relative()
             .flex_1()
             .min_h_0()
             .rounded(px(tokens.radii.container))
             .overflow_hidden()
-            .child(compositor::base_layer(page));
+            .child(page);
+        if let Some(card) = crash_card {
+            container = container.child(card);
+        }
+        container.into_any_element()
+    }
 
+    pub(super) fn render_overlays(
+        &self,
+        tokens: &Tokens,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let mut overlays = div().absolute().inset_0();
         if let Some(link) = self.active_tab_ref().and_then(|t| t.hover_link.clone()) {
             let short = truncate_label(&link, 72);
@@ -281,24 +321,33 @@ impl BrowserView {
         if let Some(banner) = &self.toast {
             let data = banner.data.clone();
             let weak = cx.weak_entity();
+            let height = toast::toast_height(&data, tokens);
             overlays = overlays.child(
                 div()
                     .absolute()
                     .occlude()
                     .right(px(14.))
                     .bottom(px(14.))
-                    .child(toast_card(
-                        &data,
+                    .child(panel::frost_panel(
+                        "rweb-toast",
+                        1.,
+                        div()
+                            .w(px(toast::TOAST_WIDTH))
+                            .h(px(height))
+                            .child(toast::toast_card(
+                                &data,
+                                tokens,
+                                cx,
+                                |_, _| {},
+                                |_, _, _| {},
+                                move |_, cx| {
+                                    let _ = weak.update(cx, |this, cx| {
+                                        this.toast = None;
+                                        cx.notify();
+                                    });
+                                },
+                            )),
                         tokens,
-                        cx,
-                        |_, _| {},
-                        |_, _, _| {},
-                        move |_, cx| {
-                            let _ = weak.update(cx, |this, cx| {
-                                this.toast = None;
-                                cx.notify();
-                            });
-                        },
                     )),
             );
         }
@@ -314,16 +363,7 @@ impl BrowserView {
             );
         }
 
-        // Crash card last: above drawer, toast, and palette.
-        let overlays = if let Some(card) = crash_card {
-            overlays.child(card)
-        } else {
-            overlays
-        };
-
-        container
-            .child(compositor::overlay_layer(window, overlays))
-            .into_any_element()
+        overlays.into_any_element()
     }
 
     fn page_position(&self, point: gpui::Point<gpui::Pixels>, window: &Window) -> (i32, i32) {

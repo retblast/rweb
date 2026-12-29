@@ -63,6 +63,7 @@ fn main() -> ExitCode {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 titlebar: None,
                 app_id: Some("rweb".into()),
+                app_owns_titlebar_drag: true,
                 ..Default::default()
             };
 

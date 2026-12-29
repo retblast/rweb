@@ -173,7 +173,11 @@ impl BrowserView {
         }
         if mods.control && key.eq_ignore_ascii_case("h") {
             self.drawer_open = !self.drawer_open;
-            window.focus(&self.viewport_focus, cx);
+            if self.drawer_open {
+                window.focus(&self.library_filter.read(cx).focus_handle(cx), cx);
+            } else {
+                window.focus(&self.viewport_focus, cx);
+            }
             cx.notify();
             cx.stop_propagation();
             return;
@@ -181,12 +185,14 @@ impl BrowserView {
         if key.eq_ignore_ascii_case("escape") {
             if self.context_menu_pos.is_some() {
                 self.context_menu_pos = None;
+                window.focus(&self.viewport_focus, cx);
                 cx.notify();
                 cx.stop_propagation();
                 return;
             }
             if self.site_info_open {
                 self.site_info_open = false;
+                window.focus(&self.viewport_focus, cx);
                 cx.notify();
                 cx.stop_propagation();
                 return;

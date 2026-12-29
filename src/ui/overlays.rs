@@ -5,8 +5,9 @@ use meniscus_core::theme::Tokens;
 use meniscus_ui::{
     button, controls,
     icons::{self, IconName},
-    materials, panel,
-    row::Row,
+    materials,
+    menu::{SimpleMenuItem, simple_menu_panel},
+    panel,
     text_input::Input,
 };
 
@@ -95,12 +96,17 @@ impl BrowserView {
                     .p(px(6.))
                     .child(
                         controls::field("rweb-find-input".into(), focused, tokens)
+                            .text_color(ink)
                             .w(px(200.))
                             .h(px(30.))
                             .px(px(10.))
                             .flex()
                             .items_center()
-                            .child(Input::new(&self.find_input)),
+                            .child(
+                                div().flex_1().min_w_0().h_full().child(
+                                    Input::new(&self.find_input).with_tokens(tokens).w_full(),
+                                ),
+                            ),
                     )
                     .child(
                         div()
@@ -158,23 +164,27 @@ impl BrowserView {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let link = self.active_tab_ref().and_then(|t| t.hover_link.clone());
-        let mut menu = div().w(px(224.)).p(px(8.)).flex().flex_col().gap(px(4.));
-        if let Some(link) = link {
-            menu = menu.child(
-                Row::new("rweb-ctx-open-tab", "Open link in new tab")
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.context_menu_pos = None;
-                        this.create_tab_internal(link.clone(), false, false, window, cx);
-                    }))
-                    .build(tokens),
+        let weak = cx.weak_entity();
+        let mut items = Vec::new();
+        if let Some(link) = self.active_tab_ref().and_then(|t| t.hover_link.clone()) {
+            let weak_item = weak.clone();
+            items.push(
+                SimpleMenuItem::action("rweb-ctx-open-tab", "Open link in new tab").on_click(
+                    move |_, window, cx| {
+                        let _ = weak_item.update(cx, |this, cx| {
+                            this.context_menu_pos = None;
+                            this.create_tab_internal(link.clone(), false, false, window, cx);
+                        });
+                    },
+                ),
             );
         }
-        let menu = menu
-            .child(
-                Row::new("rweb-ctx-reload", "Reload")
-                    .aria_keyshortcuts("Control+R")
-                    .on_click(cx.listener(|this, _, _, cx| {
+        let weak_item = weak.clone();
+        items.push(
+            SimpleMenuItem::action("rweb-ctx-reload", "Reload")
+                .aria_keyshortcuts("Control+R")
+                .on_click(move |_, _, cx| {
+                    let _ = weak_item.update(cx, |this, cx| {
                         this.context_menu_pos = None;
                         if let Some(tab) = this.active_tab_ref() {
                             let _ = this.engine.send(ViewCommand::Reload {
@@ -183,39 +193,44 @@ impl BrowserView {
                             });
                         }
                         cx.notify();
-                    }))
-                    .build(tokens),
-            )
-            .child(
-                Row::new("rweb-ctx-copy-url", "Copy page URL")
-                    .on_click(cx.listener(|this, _, _, cx| {
+                    });
+                }),
+        );
+        let weak_item = weak.clone();
+        items.push(
+            SimpleMenuItem::action("rweb-ctx-copy-url", "Copy page URL").on_click(
+                move |_, _, cx| {
+                    let _ = weak_item.update(cx, |this, cx| {
                         this.context_menu_pos = None;
                         if let Some(tab) = this.active_tab_ref() {
                             cx.write_to_clipboard(ClipboardItem::new_string(tab.url.clone()));
                             this.show_toast("Copied", "Page URL copied to clipboard", cx);
                         }
-                    }))
-                    .build(tokens),
-            )
-            .child(
-                Row::new("rweb-ctx-split", "Toggle split view")
-                    .aria_keyshortcuts("Control+\\")
-                    .selected(self.split_tab.is_some())
-                    .on_click(cx.listener(|this, _, _, cx| {
+                    });
+                },
+            ),
+        );
+        let weak_item = weak.clone();
+        items.push(
+            SimpleMenuItem::action("rweb-ctx-split", "Toggle split view")
+                .aria_keyshortcuts("Control+\\")
+                .selected(self.split_tab.is_some())
+                .on_click(move |_, _, cx| {
+                    let _ = weak_item.update(cx, |this, cx| {
                         this.context_menu_pos = None;
                         this.toggle_split_view(cx);
-                    }))
-                    .build(tokens),
-            );
+                    });
+                }),
+        );
         let (w, h) = self.viewport_size.get();
         let width = w as f32 / window.scale_factor();
         let height = h as f32 / window.scale_factor();
         div()
             .absolute()
             .occlude()
-            .left(px(mx.min(width - 232.).max(0.)))
+            .left(px(mx.min(width - 248.).max(0.)))
             .top(px(my.min(height - 192.).max(0.)))
-            .child(panel::frost_panel("rweb-context-menu", 1., menu, tokens))
+            .child(simple_menu_panel("rweb-context-menu", items, tokens))
             .into_any_element()
     }
 }

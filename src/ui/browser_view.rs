@@ -6,13 +6,13 @@ use crate::{
     ui::palette::PaletteAction,
 };
 use gpui::{
-    ClipboardItem, Context, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
-    Render, RenderImage, Window, div, prelude::*, px,
+    Bounds, ClipboardItem, Context, Entity, FocusHandle, Focusable, InteractiveElement,
+    IntoElement, Render, RenderImage, Window, div, prelude::*, px,
 };
 use image::RgbaImage;
 use meniscus_core::theme::Tokens;
 use meniscus_ui::{
-    compositor, controls,
+    compositor, controls, materials,
     palette::{CommandPaletteState, PaletteEvent},
     panel, tab,
     text_input::{InputEvent, InputState},
@@ -121,6 +121,8 @@ pub struct BrowserView {
     pub(super) viewport_size: Rc<Cell<(u32, u32)>>,
     pub(super) last_sent_size: Rc<Cell<(u32, u32)>>,
     pub(super) last_sent_dpr: Rc<Cell<f32>>,
+    pub(super) split_last_sent_size: Rc<Cell<(u32, u32)>>,
+    pub(super) split_last_sent_dpr: Rc<Cell<f32>>,
     pub(super) smooth_resize: Rc<Cell<meniscus_ui::smooth_resize::SmoothResize>>,
     pub(super) find_open: bool,
     pub(super) find_status: String,
@@ -169,18 +171,21 @@ impl BrowserView {
             None => None,
         };
 
+        let initial_tokens = cx.global::<Theme>().tokens(cx.reduce_motion());
         let omnibox = cx.new(|cx| {
-            let mut input = InputState::new(window, cx).default_value(NEWTAB_URL);
+            let mut input = InputState::new(window, cx)
+                .tokens(&initial_tokens)
+                .default_value(NEWTAB_URL);
             input.set_placeholder("Search or enter address", window, cx);
             input
         });
         let find_input = cx.new(|cx| {
-            let mut input = InputState::new(window, cx);
+            let mut input = InputState::new(window, cx).tokens(&initial_tokens);
             input.set_placeholder("Find in page", window, cx);
             input
         });
         let library_filter = cx.new(|cx| {
-            let mut input = InputState::new(window, cx);
+            let mut input = InputState::new(window, cx).tokens(&initial_tokens);
             input.set_placeholder("Filter library...", window, cx);
             input
         });
@@ -228,8 +233,13 @@ impl BrowserView {
             last_sent_size: Rc::new(Cell::new((0, 0))),
             last_sent_dpr: Rc::new(Cell::new(0.)),
             smooth_resize: Rc::new(Cell::new(
-                meniscus_ui::smooth_resize::SmoothResize::default(),
+                meniscus_ui::smooth_resize::SmoothResize::from_motion(
+                    Bounds::default(),
+                    &initial_tokens.motion,
+                ),
             )),
+            split_last_sent_size: Rc::new(Cell::new((0, 0))),
+            split_last_sent_dpr: Rc::new(Cell::new(0.)),
             find_open: false,
             find_status: String::new(),
             drawer_open: false,
@@ -344,7 +354,9 @@ impl BrowserView {
                         }
                     })
                 } else {
-                    weak.update(cx, |this, cx| this.handle_engine_event(event, cx))
+                    weak.update_in(cx, |this, window, cx| {
+                        this.handle_engine_event(event, window, cx)
+                    })
                 };
                 if result.is_err() {
                     break;
@@ -620,7 +632,25 @@ impl BrowserView {
         cx.notify();
     }
 
-    fn handle_engine_event(&mut self, event: ViewEvent, cx: &mut Context<Self>) {
+    fn sync_omnibox_if_unfocused(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.omnibox.read(cx).focus_handle(cx).is_focused(window) {
+            return;
+        }
+        if let Some(url) = self.active_tab_ref().map(|t| t.url.clone())
+            && self.omnibox.read(cx).value().to_string() != url
+        {
+            self.omnibox.update(cx, |input, cx| {
+                input.set_value(url, window, cx);
+            });
+        }
+    }
+
+    fn handle_engine_event(
+        &mut self,
+        event: ViewEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         match event {
             // The receive loop handles page frames on the background executor.
             ViewEvent::Frame { .. } => {}
@@ -644,6 +674,7 @@ impl BrowserView {
                     tab.crashed_url = None;
                     if is_active {
                         self.persist_data();
+                        self.sync_omnibox_if_unfocused(window, cx);
                         cx.notify();
                     }
                 }
@@ -658,6 +689,7 @@ impl BrowserView {
                 }
             }
             ViewEvent::LoadFinished { view_id, url } => {
+                let is_active = self.active_tab_ref().is_some_and(|t| t.id == view_id);
                 let mut record = None;
                 if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == view_id) {
                     tab.is_loading = false;
@@ -672,6 +704,9 @@ impl BrowserView {
                 if let Some((url, title)) = record {
                     self.data.record_visit(url, title);
                     self.persist_data();
+                }
+                if is_active {
+                    self.sync_omnibox_if_unfocused(window, cx);
                 }
                 cx.notify();
             }
@@ -805,36 +840,39 @@ impl Render for BrowserView {
             window.set_window_title(&title);
         }
 
-        let omnibox_focused = self.omnibox.read(cx).focus_handle(cx).is_focused(window);
-        if !omnibox_focused && let Some(active_url) = self.active_tab_ref().map(|t| t.url.clone()) {
-            let shown = self.omnibox.read(cx).value().to_string();
-            if shown != active_url {
-                self.omnibox.update(cx, |input, cx| {
-                    input.set_value(active_url, window, cx);
-                });
-            }
-        }
-
         let tokens = self.tokens(window, cx);
+        for input in [&self.omnibox, &self.find_input, &self.library_filter] {
+            input.update(cx, |state, cx| state.set_tokens(&tokens, cx));
+        }
         compositor::configure_window(window, &tokens, true);
         // last_sent_size updates only when ViewCommand::Resize is sent.
 
         let toolbar = self.render_toolbar(&tokens, window, cx);
         let viewport = self.render_viewport(&tokens, window, cx);
+        let overlays = self.render_overlays(&tokens, window, cx);
         let content = div()
             .size_full()
+            .relative()
             .flex()
             .flex_col()
+            .font(materials::ui_font(cx))
+            .text_color(materials::to_rgba(tokens.colors.ink))
             .p(px(WINDOW_INSET))
             .gap(px(8.))
             .on_modifiers_changed(cx.listener(|_, _, _, cx| cx.notify()))
             .capture_key_down(cx.listener(Self::capture_switcher))
             .on_key_down(cx.listener(Self::handle_global_keydown))
             .on_key_up(cx.listener(Self::handle_global_keyup))
-            .child(compositor::overlay_layer(window, toolbar))
+            .child(toolbar)
             // Tabs fuse to the viewport below them (ear + sheet), so the
             // page fits the tab content area with matching rounded corners.
-            .child(self.render_tabs_folder(&tokens, window, cx, viewport));
+            .child(self.render_tabs_folder(&tokens, window, cx, viewport))
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .child(compositor::overlay_layer(window, overlays)),
+            );
         panel::window_shell("rweb-shell", content, &tokens).into_any_element()
     }
 }

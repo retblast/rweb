@@ -140,12 +140,19 @@ impl BrowserView {
             ));
 
         let field = controls::field("rweb-library-filter".into(), filter_focused, tokens)
+            .text_color(ink)
             .h(px(30.))
             .px(px(10.))
             .flex()
             .flex_shrink_0()
             .items_center()
-            .child(Input::new(&self.library_filter));
+            .child(
+                div().flex_1().min_w_0().h_full().child(
+                    Input::new(&self.library_filter)
+                        .with_tokens(tokens)
+                        .w_full(),
+                ),
+            );
         let rows = self.render_library_rows(&filter, tokens, cx);
         let list = controls::reveal_focus(
             div()
