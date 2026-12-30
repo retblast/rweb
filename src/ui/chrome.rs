@@ -60,6 +60,7 @@ impl BrowserView {
         );
 
         let omnibox_field = controls::field("rweb-omnibox".into(), omnibox_focused, tokens)
+            .text_color(ink)
             .flex_1()
             .flex()
             .items_center()
@@ -72,7 +73,7 @@ impl BrowserView {
                     .flex_1()
                     .min_w_0()
                     .h_full()
-                    .child(Input::new(&self.omnibox)),
+                    .child(Input::new(&self.omnibox).with_tokens(tokens).w_full()),
             )
             .child(bookmark_inline);
 
@@ -186,7 +187,11 @@ impl BrowserView {
                 tokens,
                 cx.listener(|this, _, window, cx| {
                     this.drawer_open = !this.drawer_open;
-                    window.focus(&this.viewport_focus, cx);
+                    if this.drawer_open {
+                        window.focus(&this.library_filter.read(cx).focus_handle(cx), cx);
+                    } else {
+                        window.focus(&this.viewport_focus, cx);
+                    }
                     cx.notify();
                 }),
             ));

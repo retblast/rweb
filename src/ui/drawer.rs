@@ -97,9 +97,11 @@ impl BrowserView {
                 "Zoom level",
                 Some(zoom_to_slider(zoom)),
                 move |value, _, cx| {
-                    let _ = view.update(cx, |this, cx| {
+                    if let Err(err) = view.update(cx, |this, cx| {
                         this.set_active_zoom(slider_to_zoom(value), cx);
-                    });
+                    }) {
+                        log::warn!("zoom slider update failed: {err}");
+                    }
                 },
                 tokens,
             ))
@@ -140,12 +142,19 @@ impl BrowserView {
             ));
 
         let field = controls::field("rweb-library-filter".into(), filter_focused, tokens)
+            .text_color(ink)
             .h(px(30.))
             .px(px(10.))
             .flex()
             .flex_shrink_0()
             .items_center()
-            .child(Input::new(&self.library_filter));
+            .child(
+                div().flex_1().min_w_0().h_full().child(
+                    Input::new(&self.library_filter)
+                        .with_tokens(tokens)
+                        .w_full(),
+                ),
+            );
         let rows = self.render_library_rows(&filter, tokens, cx);
         let list = controls::reveal_focus(
             div()
@@ -179,9 +188,12 @@ impl BrowserView {
                 .children(rows),
         );
 
-        let viewport = window.viewport_size();
-        let height = (f32::from(viewport.height) - self.viewport_origin.get().1 - 24.).max(0.);
-        let width = (f32::from(viewport.width) - 24.).clamp(0., 320.);
+        // Anchored inside the viewport container (top/right 12), so
+        // size from the measured viewport in logical px, not the window.
+        let dpr = window.scale_factor();
+        let (dev_w, dev_h) = self.viewport_size.get();
+        let height = (dev_h as f32 / dpr - 24.).max(0.);
+        let width = (dev_w as f32 / dpr - 24.).clamp(0., 320.);
         let content = div()
             .w(px(width))
             .h(px(height))

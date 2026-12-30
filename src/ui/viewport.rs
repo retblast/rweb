@@ -7,27 +7,32 @@ use gpui::{
 };
 use meniscus_core::theme::Tokens;
 use meniscus_ui::{
-    button, compositor,
+    button,
     icons::{self, IconName},
     materials,
     palette::CommandPalette,
-    panel,
-    toast::toast_card,
-    widget,
+    panel, toast, widget,
 };
 
 impl BrowserView {
     pub(super) fn render_viewport(
         &self,
         tokens: &Tokens,
-        window: &Window,
+        _window: &Window,
         cx: &mut Context<Self>,
+        overlays: AnyElement,
     ) -> AnyElement {
         let origin_cell = self.viewport_origin.clone();
         let size_cell = self.viewport_size.clone();
         let smooth_resize = self.smooth_resize.clone();
         let last_sent_size = self.last_sent_size.clone();
         let last_sent_dpr = self.last_sent_dpr.clone();
+        let split_last_sent_size = self.split_last_sent_size.clone();
+        let split_last_sent_dpr = self.split_last_sent_dpr.clone();
+        let split_id = self
+            .split_tab
+            .and_then(|idx| self.tabs.get(idx))
+            .map(|t| t.id);
         let engine = self.engine.clone();
         let active_id = self.active_tab_ref().map(|t| t.id);
         let reduced_motion = tokens.preferences().reduced_motion;
@@ -167,7 +172,14 @@ impl BrowserView {
                     .size_full()
                     .flex()
                     .gap(px(6.))
-                    .child(div().flex_1().h_full().overflow_hidden().child(primary))
+                    .child(
+                        div()
+                            .relative()
+                            .flex_1()
+                            .size_full()
+                            .overflow_hidden()
+                            .child(primary),
+                    )
                     .child(
                         div()
                             .flex_1()
@@ -225,18 +237,36 @@ impl BrowserView {
                         } else if let Some(settled) = tracker.settled_size() {
                             let sw = (f32::from(settled.width) * dpr).round().max(1.0) as u32;
                             let sh = (f32::from(settled.height) * dpr).round().max(1.0) as u32;
+                            let (pane_w, pane_h) = if split_id.is_some() {
+                                (split_pane_width(sw, dpr), sh)
+                            } else {
+                                (sw, sh)
+                            };
                             let dpr_changed = (dpr - last_sent_dpr.get()).abs() > f32::EPSILON;
                             if let Some(view_id) = active_id
-                                && ((sw, sh) != last_sent_size.get() || dpr_changed)
+                                && ((pane_w, pane_h) != last_sent_size.get() || dpr_changed)
                             {
                                 let _ = engine.send(ViewCommand::Resize {
                                     view_id,
-                                    width: sw,
-                                    height: sh,
+                                    width: pane_w,
+                                    height: pane_h,
                                     dpr: f64::from(dpr),
                                 });
-                                last_sent_size.set((sw, sh));
+                                last_sent_size.set((pane_w, pane_h));
                                 last_sent_dpr.set(dpr);
+                            }
+                            if let Some(view_id) = split_id
+                                && ((pane_w, pane_h) != split_last_sent_size.get()
+                                    || (dpr - split_last_sent_dpr.get()).abs() > f32::EPSILON)
+                            {
+                                let _ = engine.send(ViewCommand::Resize {
+                                    view_id,
+                                    width: pane_w,
+                                    height: pane_h,
+                                    dpr: f64::from(dpr),
+                                });
+                                split_last_sent_size.set((pane_w, pane_h));
+                                split_last_sent_dpr.set(dpr);
                             }
                         }
                     },
@@ -247,14 +277,29 @@ impl BrowserView {
             .child(frame_content);
 
         // Keep page input handlers off the ancestors of floating controls.
-        let container = div()
+        let mut container = div()
             .relative()
             .flex_1()
             .min_h_0()
             .rounded(px(tokens.radii.container))
             .overflow_hidden()
-            .child(compositor::base_layer(page));
+            .child(page);
+        if let Some(card) = crash_card {
+            container = container.child(card);
+        }
+        // Overlays anchor to this viewport container, not to the padded
+        // window content, so their offsets are page-relative and cannot
+        // drift into the toolbar or shift by WINDOW_INSET.
+        container = container.child(overlays);
+        container.into_any_element()
+    }
 
+    pub(super) fn render_overlays(
+        &self,
+        tokens: &Tokens,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let mut overlays = div().absolute().inset_0();
         if let Some(link) = self.active_tab_ref().and_then(|t| t.hover_link.clone()) {
             let short = truncate_label(&link, 72);
@@ -281,49 +326,66 @@ impl BrowserView {
         if let Some(banner) = &self.toast {
             let data = banner.data.clone();
             let weak = cx.weak_entity();
+            let height = toast::toast_height(&data, tokens);
             overlays = overlays.child(
                 div()
                     .absolute()
                     .occlude()
                     .right(px(14.))
                     .bottom(px(14.))
-                    .child(toast_card(
-                        &data,
+                    .child(panel::frost_panel(
+                        "rweb-toast",
+                        1.,
+                        div()
+                            .w(px(toast::TOAST_WIDTH))
+                            .h(px(height))
+                            .child(toast::toast_card(
+                                &data,
+                                tokens,
+                                cx,
+                                |_, _| {},
+                                |_, _, _| {},
+                                move |_, cx| {
+                                    if let Err(err) = weak.update(cx, |this, cx| {
+                                        this.toast = None;
+                                        cx.notify();
+                                    }) {
+                                        log::warn!("toast dismiss failed: {err}");
+                                    }
+                                },
+                            )),
                         tokens,
-                        cx,
-                        |_, _| {},
-                        |_, _, _| {},
-                        move |_, cx| {
-                            let _ = weak.update(cx, |this, cx| {
-                                this.toast = None;
-                                cx.notify();
-                            });
-                        },
                     )),
             );
         }
 
+        overlays.into_any_element()
+    }
+
+    /// Window-level palette layer (backdrop covers toolbar + page).
+    /// Kept separate from the viewport overlays in render_overlays.
+    pub(super) fn render_palette_layer(
+        &self,
+        tokens: &Tokens,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         if self.palette.read(cx).is_open() {
             // Keep backdrop clicks out of the page and other open overlays.
-            overlays = overlays.child(
-                div().absolute().inset_0().occlude().child(
-                    CommandPalette::new("rweb-palette", &self.palette)
-                        .width(640.)
-                        .build(tokens, cx),
-                ),
-            );
-        }
-
-        // Crash card last: above drawer, toast, and palette.
-        let overlays = if let Some(card) = crash_card {
-            overlays.child(card)
+            Some(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .occlude()
+                    .child(
+                        CommandPalette::new("rweb-palette", &self.palette)
+                            .width(640.)
+                            .build(tokens, cx),
+                    )
+                    .into_any_element(),
+            )
         } else {
-            overlays
-        };
-
-        container
-            .child(compositor::overlay_layer(window, overlays))
-            .into_any_element()
+            None
+        }
     }
 
     fn page_position(&self, point: gpui::Point<gpui::Pixels>, window: &Window) -> (i32, i32) {
@@ -450,5 +512,31 @@ impl BrowserView {
             precise,
             modifiers: keys::map_modifiers(&event.modifiers),
         });
+    }
+}
+
+/// Device-pixel width of one split pane. The 6 logical px gap between
+/// panes is converted to device px at the current scale factor first,
+/// so `2 * pane + gap_device <= sw` at any DPR (an odd remainder stays
+/// unused on the right instead of widening a pane over the gap).
+fn split_pane_width(sw: u32, dpr: f32) -> u32 {
+    let gap = (6. * dpr).round().max(1.0) as u32;
+    sw.saturating_sub(gap) / 2
+}
+
+#[cfg(test)]
+mod split_tests {
+    use super::split_pane_width;
+
+    #[test]
+    fn split_pane_width_subtracts_scaled_gap() {
+        // 1000 device px at DPR 1: (1000 - 6) / 2 = 497, not 500.
+        assert_eq!(split_pane_width(1000, 1.0), 497);
+        // DPR 2: 6 logical px = 12 device px.
+        assert_eq!(split_pane_width(2000, 2.0), 994);
+        // Odd widths keep both panes equal and inside the gap.
+        assert_eq!(split_pane_width(999, 1.0), 496);
+        assert_eq!(split_pane_width(6, 1.0), 0);
+        assert_eq!(split_pane_width(0, 1.0), 0);
     }
 }

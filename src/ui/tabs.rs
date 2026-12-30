@@ -1,4 +1,4 @@
-use super::browser_view::{BrowserView, CHROME_INSET, WINDOW_INSET};
+use super::browser_view::BrowserView;
 use crate::{
     backend::{ViewCommand, ViewId},
     startpage::NEWTAB_URL,
@@ -6,7 +6,7 @@ use crate::{
 use gpui::{AnyElement, Context, Window, div, prelude::*, px};
 use meniscus_core::theme::Tokens;
 use meniscus_ui::{
-    button,
+    button, controls,
     icons::{self, IconName},
     materials, tab,
 };
@@ -64,13 +64,18 @@ impl BrowserView {
         panel_content: AnyElement,
     ) -> AnyElement {
         let strip = self.build_tab_strip(tokens, window, cx);
-        let panel = div()
-            .flex()
-            .flex_col()
-            .size_full()
-            .min_h_0()
-            .child(panel_content)
-            .into_any_element();
+        let panel = controls::block_panel_press(
+            div()
+                .id("rweb-tab-panel")
+                .flex()
+                .flex_col()
+                .size_full()
+                .min_h_0()
+                .rounded(px(tab::TabStyle::from_tokens(tokens).panel_radius))
+                .overflow_hidden()
+                .child(panel_content),
+        )
+        .into_any_element();
         let folder = tab::grouped_tabs_folder(
             strip,
             panel,
@@ -168,7 +173,12 @@ impl BrowserView {
                             .w(px(8.))
                             .h(px(8.))
                             .rounded_full()
-                            .bg(gpui::rgba(0x35_84_e4_ff))
+                            .bg(gpui::rgba(
+                                (u32::from(tokens.colors.accent.red) << 24)
+                                    | (u32::from(tokens.colors.accent.green) << 16)
+                                    | (u32::from(tokens.colors.accent.blue) << 8)
+                                    | u32::from(tokens.colors.accent.alpha),
+                            ))
                             .into_any_element(),
                     );
                 }
@@ -196,18 +206,22 @@ impl BrowserView {
                     active.bg_rgb[2],
                 ));
         }
+        self.tab_reveal
+            .update(window, tokens.preferences().reduced_motion, true);
         tab::GroupedTabStrip::new("rweb-tab-strip", "Open tabs", groups, tab_style)
             .active(self.active_tab, 0)
-            .with_width(
-                f32::from(window.viewport_size().width) - 2. * (WINDOW_INSET + CHROME_INSET + 1.),
-            )
             .with_reveal(self.tab_reveal.clone())
             .with_reveal_change(move |_, cx| cx.notify(owner))
             .with_reorder(move |from, to, _, cx| {
-                let _ = reorder.update(cx, |this, cx| this.reorder_tabs(from, to, cx));
+                if let Err(err) = reorder.update(cx, |this, cx| this.reorder_tabs(from, to, cx)) {
+                    log::warn!("tab reorder failed: {err}");
+                }
             })
             .with_cycle(move |previous, window, cx| {
-                let _ = cycle.update(cx, |this, cx| this.cycle_tab(previous, window, cx));
+                if let Err(err) = cycle.update(cx, |this, cx| this.cycle_tab(previous, window, cx))
+                {
+                    log::warn!("tab cycle failed: {err}");
+                }
             })
             .with_trailing(tools)
     }
